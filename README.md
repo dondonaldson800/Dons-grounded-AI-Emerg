@@ -28,7 +28,7 @@ Built with **Capacitor**, this application is designed to run natively on Androi
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS
 - **Backend**: Express (Node.js)
-- **AI**: Google Gemini 3.1 Pro & Flash
+- **AI**: Google Gemini Pro & Flash
 - **Infrastructure**: Firebase Auth, AdMob Integration
 - **Build System**: GitHub Actions for automated APK generation
 
