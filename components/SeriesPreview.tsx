@@ -74,7 +74,7 @@ const SeriesPreview: React.FC<SeriesPreviewProps> = ({ tier, devMode, onLaunchEm
                 className="px-5 py-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 shadow-lg"
               >
                 <span>🚀</span>
-                <span>Open First 5 Standalone Apps (Gemini 3.7)</span>
+                <span>Open First 5 Standalone Apps (Gemini)</span>
                 <span>→</span>
               </button>
             )}

@@ -154,7 +154,7 @@ Always include a brief professional advisory note at the end.`;
                 {standaloneMode ? `STANDALONE` : `APP ${currentConfig.id}/20`}
               </span>
               <span className="text-[9px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-black border border-indigo-500/30 flex items-center gap-1">
-                <span>✨</span> Gemini 3.7
+                <span>✨</span> Gemini
               </span>
               <h2 className="text-base md:text-lg font-black text-white">{standaloneMode && appName ? appName : currentConfig.name}</h2>
             </div>

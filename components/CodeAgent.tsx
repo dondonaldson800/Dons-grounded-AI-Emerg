@@ -75,7 +75,7 @@ const CodeAgent: React.FC<CodeAgentProps> = ({ tier }) => {
             <span className="text-emerald-400">{'</>'}</span> Master Developer Agent
           </h2>
           <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold mt-1">
-            Powered by Gemini 3 Flash
+            Powered by Gemini Flash
           </p>
         </div>
         <div className="flex items-center gap-2">

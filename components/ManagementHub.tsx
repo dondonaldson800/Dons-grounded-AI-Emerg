@@ -129,7 +129,7 @@ const ManagementHub: React.FC = () => {
     const initialLogs = [
       "[SYSTEM] Initializing Don's Empire Core...",
       "[AUTH] Firebase connection established.",
-      "[AI] Gemini 3.1 Pro ready for grounding.",
+      "[AI] Gemini Pro ready for grounding.",
       "[ADS] AdMob plugin loaded successfully.",
       "[DATABASE] User profile synced with Elite tier."
     ];
@@ -462,7 +462,7 @@ const ManagementHub: React.FC = () => {
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-400">
-                      Veo 3.1 video generation, Google Maps grounding, Gemini 3.7 Pro, 99,999 tokens, and ad-free tools. All 20 Empire Apps are free for everyone.
+                      Veo 3.1 video generation, Google Maps grounding, Gemini Pro, 99,999 tokens, and ad-free tools. All 20 Empire Apps are free for everyone.
                     </p>
                   </div>
                 ) : (

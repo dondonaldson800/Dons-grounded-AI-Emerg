@@ -61,7 +61,7 @@ const CodeSmith: React.FC<CodeSmithProps> = ({ tier }) => {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-          <span className="text-[10px] text-slate-500 font-black uppercase tracking-widest">Gemini 3 Flash</span>
+          <span className="text-[10px] text-slate-500 font-black uppercase tracking-widest">Gemini Flash</span>
         </div>
       </header>
 
@@ -121,7 +121,7 @@ const CodeSmith: React.FC<CodeSmithProps> = ({ tier }) => {
         </div>
         <div className="text-center mt-3">
           <span className="text-[9px] font-black text-slate-600 uppercase tracking-widest">
-            Powered by Gemini 3 Flash • Don's Empire Node 02
+            Powered by Gemini Flash • Don's Empire Node 02
           </span>
         </div>
       </div>

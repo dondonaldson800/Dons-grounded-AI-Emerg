@@ -159,7 +159,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
     <div className="flex flex-col h-full bg-slate-950">
       {/* Settings Bar */}
       <div className="flex items-center gap-2 p-3 bg-slate-900/50 border-b border-slate-800 overflow-x-auto custom-scrollbar">
-        {/* Gemini 3.7 Model Selector */}
+        {/* Gemini Model Selector */}
         <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
           <button
             onClick={() => setSelectedModel('gemini-3-flash-preview')}
@@ -170,18 +170,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
             }`}
           >
             <span>✨</span>
-            <span>Gemini 3 Flash</span>
-          </button>
-          <button
-            onClick={() => setSelectedModel('gemini-3.8-flash')}
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 ${
-              selectedModel === 'gemini-3.8-flash'
-                ? 'bg-purple-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <span>🧠</span>
-            <span>3.8 Flash</span>
+            <span>Gemini Flash</span>
           </button>
         </div>
 

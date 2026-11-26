@@ -200,7 +200,7 @@ const PricingModal: React.FC<PricingModalProps> = ({ currentTier, onSelectTier, 
                 <span className="text-[9px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-black uppercase">Active</span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Full unlimited access to Veo 3.1 video generation, Google Maps grounding, Gemini 3.7 Pro, and ad-free offline tools.
+                Full unlimited access to Veo 3.1 video generation, Google Maps grounding, Gemini Pro, and ad-free offline tools.
               </p>
             </div>
           </div>

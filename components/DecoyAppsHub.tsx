@@ -197,7 +197,7 @@ export const DecoyAppsHub: React.FC<DecoyAppsHubProps> = ({ tier, onOpenStore })
 
             <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-[10px] font-black">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping"></span>
-              <span>✨ Gemini 3.7 Integrated</span>
+              <span>✨ Gemini Integrated</span>
             </div>
           </div>
         </header>
@@ -252,18 +252,7 @@ export const DecoyAppsHub: React.FC<DecoyAppsHubProps> = ({ tier, onOpenStore })
                 }`}
               >
                 <span>⚡</span>
-                <span>Gemini 3 Flash</span>
-              </button>
-              <button
-                onClick={() => setSelectedGeminiModel('gemini-3.8-flash')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase transition-all flex items-center gap-1.5 ${
-                  selectedGeminiModel === 'gemini-3.8-flash'
-                    ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <span>🧠</span>
-                <span>Gemini 3.8 Flash</span>
+                <span>Gemini Flash</span>
               </button>
             </div>
           </div>
@@ -417,7 +406,7 @@ export const DecoyAppsHub: React.FC<DecoyAppsHubProps> = ({ tier, onOpenStore })
                           {decoy.category}
                         </span>
                         <span className="text-[9px] bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 rounded font-black">
-                          ✨ Gemini 3.7
+                          ✨ Gemini
                         </span>
                         <span className="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold">
                           {decoy.toolName}
@@ -564,10 +553,10 @@ export const DecoyAppsHub: React.FC<DecoyAppsHubProps> = ({ tier, onOpenStore })
               <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
                 <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs">
                   <span>✓</span>
-                  <span>Gemini 3.7 Integrated with Fallback</span>
+                  <span>Gemini Integrated with Fallback</span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  All 5 apps tap Gemini 3.7 Flash and Pro for real-time analysis with an automated graceful fallback to Gemini 2.5 Flash if credentials need standard routing.
+                  All 5 apps tap Gemini Flash and Pro for real-time analysis with an automated graceful fallback to Gemini Flash if credentials need standard routing.
                 </p>
               </div>
 
@@ -713,7 +702,7 @@ export const DecoyAppsHub: React.FC<DecoyAppsHubProps> = ({ tier, onOpenStore })
                               {decoy.category}
                             </span>
                             <span className="text-[9px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded font-black">
-                              ✨ Gemini 3.7
+                              ✨ Gemini
                             </span>
                           </div>
                           <h3 className="text-base md:text-lg font-black text-white mt-1">
