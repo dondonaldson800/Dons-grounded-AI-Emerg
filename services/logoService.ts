@@ -1,10 +1,10 @@
-import { GoogleGenAI } from "@google/genai";
+import { getAIInstance, GEMINI_MODELS } from "./gemini";
 
 export const generateLogo = async () => {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
+  const ai = getAIInstance();
   
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-image',
+    model: GEMINI_MODELS.IMAGE,
     contents: {
       parts: [
         {

@@ -26,11 +26,81 @@ export const getAIInstance = () => {
 };
 
 export const GEMINI_MODELS = {
-  FLASH_3_8: 'gemini-3-flash-preview',
-  FLASH_3_7: 'gemini-3-flash-preview',
-  PRO_3_7: 'gemini-3-flash-preview',
-  FLASH_2_5: 'gemini-3-flash-preview',
-  PRO_2_5: 'gemini-3-flash-preview'
+  FLASH_3_8: 'gemini-3.8-flash',
+  FLASH_3_5_LITE: 'gemini-3.5-flash-lite',
+  PRO_3_1: 'gemini-3.1-pro-preview',
+  IMAGE: 'gemini-3.1-flash-image',
+  IMAGE_LITE: 'gemini-3.1-flash-lite-image',
+  VIDEO: 'gemini-omni-1.2-flash',
+  TTS: 'gemini-3.8-flash-tts',
+  TTS_LITE: 'gemini-3.8-flash-lite-tts',
+  LIVE: 'gemini-3.1-flash-live-preview',
+  // Legacy aliases retained for backwards compatibility
+  FLASH_3_7: 'gemini-3.8-flash',
+  PRO_3_7: 'gemini-3.1-pro-preview',
+  FLASH_2_5: 'gemini-3.5-flash-lite',
+  PRO_2_5: 'gemini-3.8-flash'
+};
+
+const buildChatContents = (history: any[], currentParts: any[]) => {
+  const turns: Array<{ role: 'user' | 'model'; parts: any[] }> = [];
+  if (Array.isArray(history)) {
+    for (const item of history) {
+      const text = typeof item?.text === 'string' ? item.text.trim() : '';
+      if (!text) continue;
+      const role: 'user' | 'model' = item.role === 'user' ? 'user' : 'model';
+      if (turns.length === 0 && role === 'model') continue;
+      turns.push({ role, parts: [{ text }] });
+    }
+  }
+  turns.push({ role: 'user', parts: currentParts });
+  return turns;
+};
+
+const base64ToBlobUrl = (base64: string, mimeType: string) => {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+};
+
+const extractOmniVideoUrl = async (interactionData: any, apiKey: string): Promise<string> => {
+  const candidateItems: any[] = [];
+  if (interactionData?.output_video) {
+    candidateItems.push(interactionData.output_video);
+  }
+  if (Array.isArray(interactionData?.outputs)) {
+    candidateItems.push(...interactionData.outputs);
+  }
+  if (Array.isArray(interactionData?.steps)) {
+    for (const step of interactionData.steps) {
+      if (Array.isArray(step?.content)) {
+        candidateItems.push(...step.content);
+      } else if (step?.content) {
+        candidateItems.push(step.content);
+      }
+    }
+  }
+
+  for (const item of candidateItems) {
+    if (item?.type === 'video' || item?.mime_type?.startsWith('video/')) {
+      if (item.data) {
+        return base64ToBlobUrl(item.data, item.mime_type || 'video/mp4');
+      }
+      if (item.uri) {
+        const res = await fetch(item.uri, {
+          method: 'GET',
+          headers: { 'x-goog-api-key': apiKey }
+        });
+        if (!res.ok) throw new Error(`Failed to download generated video (${res.status})`);
+        return URL.createObjectURL(await res.blob());
+      }
+    }
+  }
+
+  throw new Error("Video generation did not return video output");
 };
 
 export const runChat = async (
@@ -60,7 +130,7 @@ export const runChat = async (
       const data = await res.json();
       return {
         text: data.text || "No response received.",
-        modelUsed: data.modelUsed || "gemini-3-flash-preview",
+        modelUsed: data.modelUsed || GEMINI_MODELS.FLASH_3_8,
         groundingChunks: data.groundingChunks || []
       };
     }
@@ -70,8 +140,8 @@ export const runChat = async (
 
   // Fallback to client-side SDK if backend is unavailable
   const ai = getAIInstance();
-  let modelName = options.model || (options.thinking ? 'gemini-3-flash-preview' : 'gemini-3-flash-preview');
-  if (options.lowLatency) modelName = 'gemini-3-flash-preview';
+  let modelName = options.model || (options.thinking ? GEMINI_MODELS.PRO_3_1 : GEMINI_MODELS.FLASH_3_8);
+  if (options.lowLatency) modelName = GEMINI_MODELS.FLASH_3_5_LITE;
   
   const config: any = {};
   if (options.thinking) {
@@ -90,10 +160,12 @@ export const runChat = async (
     });
   }
 
+  const contents = buildChatContents(history, parts);
+
   try {
     const response = await ai.models.generateContent({
       model: modelName,
-      contents: { parts },
+      contents,
       config
     });
 
@@ -103,16 +175,16 @@ export const runChat = async (
       groundingChunks: response.candidates?.[0]?.groundingMetadata?.groundingChunks || []
     };
   } catch (err) {
-    console.warn(`Attempt with ${modelName} failed, falling back to gemini-3.8-flash:`, err);
+    console.warn(`Attempt with ${modelName} failed, falling back to ${GEMINI_MODELS.FLASH_3_5_LITE}:`, err);
     const fallbackResponse = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: { parts },
+      model: GEMINI_MODELS.FLASH_3_5_LITE,
+      contents,
       config: options.search ? { tools: [{ googleSearch: {} }] } : {}
     });
 
     return {
       text: fallbackResponse.text || "No response received.",
-      modelUsed: 'gemini-3.8-flash (fallback)',
+      modelUsed: `${GEMINI_MODELS.FLASH_3_5_LITE} (fallback)`,
       groundingChunks: fallbackResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || []
     };
   }
@@ -155,10 +227,12 @@ export const runUniversalQuery = async (params: {
     config.tools = [{ googleSearch: {} }];
   }
 
+  const contents = `${params.domainContext ? `Domain: ${params.domainContext}\n\n` : ''}${params.query}`;
+
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: `${params.domainContext ? `Domain: ${params.domainContext}\n\n` : ''}${params.query}`,
+      model: GEMINI_MODELS.FLASH_3_8,
+      contents,
       config
     });
 
@@ -173,10 +247,23 @@ export const runUniversalQuery = async (params: {
       links
     };
   } catch (err: any) {
-    return {
-      text: `Analysis generated for: ${params.query}\n\nAll 20 engines in Don's Grounded AI Empire are operational.`,
-      links: []
-    };
+    console.warn(`Universal query with ${GEMINI_MODELS.FLASH_3_8} failed, retrying with ${GEMINI_MODELS.FLASH_3_5_LITE}:`, err);
+    try {
+      const fallback = await ai.models.generateContent({
+        model: GEMINI_MODELS.FLASH_3_5_LITE,
+        contents,
+        config: { systemInstruction: config.systemInstruction }
+      });
+      return {
+        text: fallback.text || "No analysis generated.",
+        links: []
+      };
+    } catch {
+      return {
+        text: `Unable to reach the AI service for: "${params.query}". Please check your API key or connection and try again.`,
+        links: []
+      };
+    }
   }
 };
 
@@ -184,7 +271,7 @@ export const transcribeAudio = async (audioData: string, mimeType: string) => {
   const ai = getAIInstance();
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
+      model: GEMINI_MODELS.FLASH_3_8,
       contents: {
         parts: [
           { inlineData: { data: audioData, mimeType } },
@@ -194,9 +281,9 @@ export const transcribeAudio = async (audioData: string, mimeType: string) => {
     });
     return response.text || "";
   } catch (err) {
-    console.warn("Transcribe with gemini-3-flash-preview failed, retrying:", err);
+    console.warn(`Transcribe with ${GEMINI_MODELS.FLASH_3_8} failed, falling back to ${GEMINI_MODELS.FLASH_3_5_LITE}:`, err);
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
+      model: GEMINI_MODELS.FLASH_3_5_LITE,
       contents: {
         parts: [
           { inlineData: { data: audioData, mimeType } },
@@ -211,7 +298,7 @@ export const transcribeAudio = async (audioData: string, mimeType: string) => {
 export const analyzeVideo = async (videoData: string, mimeType: string, prompt: string) => {
   const ai = getAIInstance();
   const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
+    model: GEMINI_MODELS.FLASH_3_8,
     contents: {
       parts: [
         { inlineData: { data: videoData, mimeType } },
@@ -225,7 +312,7 @@ export const analyzeVideo = async (videoData: string, mimeType: string, prompt: 
 export const analyzeImage = async (imageData: string, mimeType: string, prompt: string) => {
   const ai = getAIInstance();
   const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
+    model: GEMINI_MODELS.FLASH_3_8,
     contents: {
       parts: [
         { inlineData: { data: imageData, mimeType } },
@@ -258,7 +345,7 @@ export const searchGrounding = async (query: string) => {
   const ai = getAIInstance();
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
+      model: GEMINI_MODELS.FLASH_3_8,
       contents: query,
       config: {
         tools: [{ googleSearch: {} }]
@@ -277,7 +364,7 @@ export const searchGrounding = async (query: string) => {
     };
   } catch (err) {
     console.error("Search grounding failed:", err);
-    return { text: `Search results for "${query}" retrieved.`, links: [] };
+    throw err;
   }
 };
 
@@ -302,7 +389,7 @@ export const mapsGrounding = async (query: string, location?: { lat: number, lng
 
   const ai = getAIInstance();
   const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
+    model: GEMINI_MODELS.FLASH_3_8,
     contents: query,
     config: {
       tools: [{ googleMaps: {} }],
@@ -354,7 +441,7 @@ export const generateImage = async (prompt: string, aspectRatio: string = "1:1",
   const ai = getAIInstance();
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-image',
+      model: GEMINI_MODELS.IMAGE,
       contents: { parts: [{ text: prompt }] },
       config: {
         imageConfig: {
@@ -377,117 +464,137 @@ export const generateImage = async (prompt: string, aspectRatio: string = "1:1",
 };
 
 export const generateVideo = async (prompt: string, aspectRatio: '16:9' | '9:16') => {
-  const ai = getAIInstance();
-  let operation = await ai.models.generateVideos({
-    model: 'veo-3.1-lite-generate-preview',
-    prompt,
-    config: {
-      numberOfVideos: 1,
-      resolution: '720p',
-      aspectRatio
-    }
+  const apiKey = getCustomApiKey();
+  if (!apiKey) throw new Error("Gemini API key is required for video generation");
+
+  // Uses Gemini Omni 1.2 Flash via the Interactions API (Veo 3.1 preview endpoints shut down Oct 22, 2026)
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
+    body: JSON.stringify({
+      model: GEMINI_MODELS.VIDEO,
+      input: `${prompt} (Aspect ratio: ${aspectRatio})`,
+      response_format: {
+        type: 'video',
+        resolution: '720p',
+        aspect_ratio: aspectRatio
+      }
+    })
   });
 
-  while (!operation.done) {
-    await new Promise(resolve => setTimeout(resolve, 10000));
-    operation = await ai.operations.getVideosOperation({ operation: operation });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Video generation failed (${response.status}): ${errText || response.statusText}`);
   }
 
-  const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
-  if (!downloadLink) throw new Error("Video generation failed to provide a download link");
-  
-  const response = await fetch(downloadLink, {
-    method: 'GET',
-    headers: {
-      'x-goog-api-key': getCustomApiKey(),
-    },
-  });
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  const data = await response.json();
+  return extractOmniVideoUrl(data, apiKey);
 };
 
 export const animateImage = async (imageData: string, mimeType: string, prompt: string, aspectRatio: '16:9' | '9:16') => {
-  const ai = getAIInstance();
-  let operation = await ai.models.generateVideos({
-    model: 'veo-3.1-lite-generate-preview',
-    prompt,
-    image: {
-      imageBytes: imageData,
-      mimeType
+  const apiKey = getCustomApiKey();
+  if (!apiKey) throw new Error("Gemini API key is required for image animation");
+
+  // Uses Gemini Omni 1.2 Flash via the Interactions API (Veo 3.1 preview endpoints shut down Oct 22, 2026)
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
     },
-    config: {
-      numberOfVideos: 1,
-      resolution: '720p',
-      aspectRatio
-    }
+    body: JSON.stringify({
+      model: GEMINI_MODELS.VIDEO,
+      input: [
+        { type: 'image', data: imageData, mime_type: mimeType },
+        { type: 'text', text: `${prompt || 'Animate this image smoothly.'} (Aspect ratio: ${aspectRatio})` }
+      ],
+      response_format: {
+        type: 'video',
+        resolution: '720p',
+        aspect_ratio: aspectRatio
+      }
+    })
   });
 
-  while (!operation.done) {
-    await new Promise(resolve => setTimeout(resolve, 10000));
-    operation = await ai.operations.getVideosOperation({ operation: operation });
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Image animation failed (${response.status}): ${errText || response.statusText}`);
   }
 
-  const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
-  if (!downloadLink) throw new Error("Video generation failed");
-  
-  const response = await fetch(downloadLink, {
-    method: 'GET',
-    headers: {
-      'x-goog-api-key': getCustomApiKey(),
-    },
-  });
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  const data = await response.json();
+  return extractOmniVideoUrl(data, apiKey);
 };
 
 export const generateTTS = async (text: string, voiceName: string = 'Kore') => {
   const ai = getAIInstance();
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-preview-tts",
-      contents: [{ parts: [{ text }] }],
-      config: {
-        responseModalities: [Modality.AUDIO],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: voiceName || 'Kore' },
-          },
-        },
-      },
-    });
+  const speechConfig = {
+    voiceConfig: {
+      prebuiltVoiceConfig: { voiceName: voiceName || 'Kore' },
+    },
+  };
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (base64Audio) return base64Audio;
-  } catch (err) {
-    console.warn("gemini-2.5-flash-preview-tts error, trying fallback:", err);
+  for (const model of [GEMINI_MODELS.TTS, GEMINI_MODELS.TTS_LITE]) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ parts: [{ text }] }],
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig,
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (base64Audio) return base64Audio;
+    } catch (err) {
+      console.warn(`${model} TTS error, trying fallback:`, err);
+    }
   }
+
   throw new Error("Audio generation failed");
 };
 
 export const generateMusic = async (prompt: string) => {
   const ai = getAIInstance();
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash-preview-tts",
-    contents: [{ parts: [{ text: `Generate a short musical piece or rhythmic soundscape based on this description: ${prompt}. Use your voice to create melodic or rhythmic patterns.` }] }],
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: 'Puck' },
-        },
-      },
-    },
-  });
+  const part: any = {
+    text: prompt,
+    speech_metadata: {
+      style: 'melodic, rhythmic vocal soundscape'
+    }
+  };
 
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) throw new Error("Music generation failed");
-  return base64Audio;
+  for (const model of [GEMINI_MODELS.TTS, GEMINI_MODELS.TTS_LITE]) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ parts: [part] }],
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Puck' },
+            },
+          },
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (base64Audio) return base64Audio;
+    } catch (err) {
+      console.warn(`${model} audio synthesis error, trying fallback:`, err);
+    }
+  }
+
+  throw new Error("Music generation failed");
 };
 
 export const connectLive = (callbacks: any) => {
   const ai = getAIInstance();
   return ai.live.connect({
-    model: "gemini-2.5-flash-native-audio-preview-09-2025",
+    model: GEMINI_MODELS.LIVE,
     callbacks,
     config: {
       responseModalities: [Modality.AUDIO],

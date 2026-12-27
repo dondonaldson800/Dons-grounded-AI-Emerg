@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { runChat, fileToBase64 } from '../services/gemini';
+import { runChat, fileToBase64, transcribeAudio, GEMINI_MODELS } from '../services/gemini';
 import { Message, SubscriptionTier, Attachment } from '../types';
 import { useUser } from '../contexts/UserContext';
 
@@ -19,7 +19,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
   const [thinkingMode, setThinkingMode] = useState(false);
   const [lowLatency, setLowLatency] = useState(tier === SubscriptionTier.FREE);
   const [searchGrounding, setSearchGrounding] = useState(false);
-  const [selectedModel, setSelectedModel] = useState<'gemini-3-flash-preview'>('gemini-3-flash-preview');
+  const [selectedModel, setSelectedModel] = useState<string>(GEMINI_MODELS.FLASH_3_8);
   const [isRecording, setIsRecording] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   
@@ -53,7 +53,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
           const base64Audio = (reader.result as string).split(',')[1];
           setIsLoading(true);
           try {
-            const { transcribeAudio } = await import('../services/gemini');
             const transcription = await transcribeAudio(base64Audio, 'audio/webm');
             setInput(prev => prev + (prev ? ' ' : '') + transcription);
           } catch (error) {
@@ -162,9 +161,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
         {/* Gemini Model Selector */}
         <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
           <button
-            onClick={() => setSelectedModel('gemini-3-flash-preview')}
+            onClick={() => setSelectedModel(GEMINI_MODELS.FLASH_3_8)}
             className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 ${
-              selectedModel === 'gemini-3-flash-preview'
+              selectedModel === GEMINI_MODELS.FLASH_3_8
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-white'
             }`}

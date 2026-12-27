@@ -41,8 +41,6 @@ const ManagementHub: React.FC = () => {
   const [paymentSavedAlert, setPaymentSavedAlert] = useState(false);
   const [testCheckoutItem, setTestCheckoutItem] = useState<any>(null);
   const [transactions, setTransactions] = useState<PaymentTransaction[]>(getTransactions());
-  const [showFullAccount, setShowFullAccount] = useState(false);
-  const [copiedBankInfo, setCopiedBankInfo] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [activeUsers, setActiveUsers] = useState(1284);
   const [globalRevenue, setGlobalRevenue] = useState(4102);
@@ -684,15 +682,15 @@ const ManagementHub: React.FC = () => {
                       <span className="text-base">🅿️</span>
                       <span className="text-xs font-black text-white">PayPal Payouts</span>
                     </div>
-                    <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-[#0070BA]/20 text-[#0070BA] font-black">
-                      ACTIVE
+                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded font-black ${paymentConfig.payPalEmail ? 'bg-[#0070BA]/20 text-[#0070BA]' : 'bg-amber-500/20 text-amber-400'}`}>
+                      {paymentConfig.payPalEmail ? 'ACTIVE' : 'UNSET'}
                     </span>
                   </div>
                   <div className="text-sm font-mono text-white font-bold bg-slate-900/60 p-2 rounded-xl border border-slate-800 truncate">
-                    {paymentConfig.payPalEmail}
+                    {paymentConfig.payPalEmail || 'Not configured (VITE_PAYPAL_EMAIL)'}
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    PayPal wallet & card settlement linked to Don's verified email.
+                    PayPal wallet & card settlement configured via environment variables.
                   </p>
                 </div>
 
@@ -703,99 +701,45 @@ const ManagementHub: React.FC = () => {
                       <span className="text-base">💳</span>
                       <span className="text-xs font-black text-white">Stripe Connect</span>
                     </div>
-                    <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-[#635BFF]/20 text-[#635BFF] font-black">
-                      CONNECTED
+                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded font-black ${paymentConfig.stripeConnected ? 'bg-[#635BFF]/20 text-[#635BFF]' : 'bg-amber-500/20 text-amber-400'}`}>
+                      {paymentConfig.stripeConnected ? 'CONNECTED' : 'UNSET'}
                     </span>
                   </div>
                   <div className="text-sm font-mono text-white font-bold bg-slate-900/60 p-2 rounded-xl border border-slate-800 truncate">
-                    {paymentConfig.stripeAccountId}
+                    {paymentConfig.stripeAccountId || 'Configured via Stripe Dashboard'}
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Credit / debit card processing with 2-day rolling bank payouts.
+                    Credit / debit card processing with rolling bank payouts managed in Stripe.
                   </p>
                 </div>
               </div>
 
-              {/* Cash App Sutton Bank Direct Deposit Details */}
-              <div className="p-5 bg-gradient-to-r from-[#00D632]/10 via-slate-950/90 to-[#635BFF]/10 border border-[#00D632]/30 rounded-2xl space-y-4">
+              {/* Direct Deposit Payout Info (managed in provider dashboards, never hardcoded in client code) */}
+              <div className="p-5 bg-gradient-to-r from-[#00D632]/10 via-slate-950/90 to-[#635BFF]/10 border border-[#00D632]/30 rounded-2xl space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-lg bg-[#00D632]/20 border border-[#00D632]/40 text-[#00D632] flex items-center justify-center font-bold text-base">
-                      $
+                      🏦
                     </div>
                     <div>
                       <h4 className="text-sm font-black text-white flex items-center gap-2">
-                        Cash App Direct Deposit & ACH Settlement
+                        Direct Deposit & ACH Settlement
                       </h4>
                       <p className="text-[11px] text-slate-400">
-                        Official Bank: <strong className="text-white">Sutton Bank</strong> • Attached to Cash App
+                        {paymentConfig.bankName
+                          ? `${paymentConfig.bankName}${paymentConfig.bankAccountLast4 ? ` (•••• ${paymentConfig.bankAccountLast4})` : ''}`
+                          : 'Configure payout bank accounts securely inside your Stripe, PayPal, and Cash App dashboards.'}
                       </p>
                     </div>
                   </div>
 
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold shrink-0">
-                    ✓ VERIFIED FOR STRIPE & PAYPAL ACH DEPOSITS
+                    {paymentConfig.bankPayoutStatus}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {/* Routing Number Box */}
-                  <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider">
-                        Routing Number (ACH / Wire)
-                      </span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText("041215663");
-                          setCopiedBankInfo("routing");
-                          setTimeout(() => setCopiedBankInfo(null), 2000);
-                        }}
-                        className="text-[10px] text-[#00D632] hover:underline font-bold"
-                      >
-                        {copiedBankInfo === "routing" ? "✓ Copied" : "Copy"}
-                      </button>
-                    </div>
-                    <div className="text-base font-mono font-black text-white tracking-wider">
-                      041215663
-                    </div>
-                    <span className="text-[9px] text-slate-500 font-mono block">Sutton Bank • Ohio, USA</span>
-                  </div>
-
-                  {/* Account Number Box */}
-                  <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider">
-                        Account Number (Checking)
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setShowFullAccount(!showFullAccount)}
-                          className="text-[10px] text-slate-400 hover:text-white"
-                        >
-                          {showFullAccount ? "Hide" : "Show"}
-                        </button>
-                        <button
-                          onClick={() => {
-                            navigator.clipboard.writeText("1287680145325");
-                            setCopiedBankInfo("account");
-                            setTimeout(() => setCopiedBankInfo(null), 2000);
-                          }}
-                          className="text-[10px] text-[#00D632] hover:underline font-bold"
-                        >
-                          {copiedBankInfo === "account" ? "✓ Copied" : "Copy"}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="text-base font-mono font-black text-white tracking-wider">
-                      {showFullAccount ? "1287680145325" : "•••• •••• •••• 5325"}
-                    </div>
-                    <span className="text-[9px] text-slate-500 font-mono block">Cash App Direct Deposit Account</span>
-                  </div>
-                </div>
-
                 <p className="text-[11px] text-slate-300 leading-relaxed">
-                  💡 <strong>How it works:</strong> All customer payments made via <strong>Cash App</strong>, <strong>PayPal</strong>, and <strong>Stripe Card Checkout</strong> automatically deposit directly into your Cash App account balance using these Sutton Bank ACH credentials.
+                  🔒 <strong>Security Note:</strong> Full bank routing and account numbers are intentionally excluded from client bundles and source control. Manage ACH payout destinations directly in Stripe, PayPal, or Cash App.
                 </p>
               </div>
 
@@ -824,7 +768,7 @@ const ManagementHub: React.FC = () => {
                     type="text"
                     value={payPalEmailInput}
                     onChange={(e) => setPayPalEmailInput(e.target.value)}
-                    placeholder="dondonaldson800@gmail.com"
+                    placeholder="you@example.com"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs font-mono text-[#0070BA] font-bold focus:outline-none focus:border-[#0070BA] transition-colors"
                   />
                 </div>
@@ -838,7 +782,7 @@ const ManagementHub: React.FC = () => {
                     type="text"
                     value={payPalTagInput}
                     onChange={(e) => setPayPalTagInput(e.target.value)}
-                    placeholder="dondonaldson800"
+                    placeholder="your-paypal-handle"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#0070BA] transition-colors"
                   />
                 </div>

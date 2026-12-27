@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { SubscriptionTier, Message } from '../types';
-import { GoogleGenAI } from '@google/genai';
+import { getAIInstance, GEMINI_MODELS } from '../services/gemini';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -32,9 +32,7 @@ const CodeAgent: React.FC<CodeAgentProps> = ({ tier }) => {
     setIsTyping(true);
 
     try {
-      // @ts-ignore
-      const apiKey = process.env.GEMINI_API_KEY || window.aistudio?.getApiKey?.() || '';
-      const ai = new GoogleGenAI({ apiKey });
+      const ai = getAIInstance();
 
       const contents = newMessages.map(msg => ({
         role: msg.role,
@@ -42,7 +40,7 @@ const CodeAgent: React.FC<CodeAgentProps> = ({ tier }) => {
       }));
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
+        model: GEMINI_MODELS.FLASH_3_8,
         contents: contents,
         config: {
           systemInstruction: "You are an elite master developer and coding assistant for Don's Grounded AI Empire. Provide highly optimized, production-ready code. Explain your reasoning clearly and concisely.",

@@ -143,7 +143,7 @@ export const MockMonetizationHub: React.FC<MockMonetizationHubProps> = ({ onClos
     const monthlyStoreFee = storeApplicableGross * storeFeeRate;
     const annualStoreFee = monthlyStoreFee * 12;
 
-    // Net Payouts (Direct to Developer Bank / Sutton Bank ACH)
+    // Net Payouts (Direct to Developer Bank / ACH)
     const netMonthlyTakeHome = grossMonthlyRevenue - monthlyStoreFee;
     const netAnnualTakeHome = grossAnnualRevenue - annualStoreFee;
 
@@ -842,14 +842,17 @@ STORE DISTRIBUTION ESTIMATE:
           <div>
             <h4 className="text-sm font-black text-white">Direct Deposit Routing Configured</h4>
             <p className="text-xs text-slate-400">
-              Payouts from Google Play, Amazon, Samsung & AdMob wire directly via ACH to Sutton Bank / Cash App.
+              Payouts from Google Play, Amazon, Samsung & AdMob settle to your configured ACH payout account.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-3">
           <div className="text-right">
-            <div className="text-xs font-mono font-bold text-white">SUTTON BANK •••• 9368</div>
-            <div className="text-[10px] font-mono text-emerald-400 uppercase font-black">Routing: 071923284 • ACTIVE</div>
+            <div className="text-xs font-mono font-bold text-white">
+              {import.meta.env.VITE_PAYOUT_BANK_NAME || 'CONFIGURED PAYOUT BANK'}
+              {import.meta.env.VITE_PAYOUT_ACCOUNT_LAST4 ? ` •••• ${import.meta.env.VITE_PAYOUT_ACCOUNT_LAST4}` : ''}
+            </div>
+            <div className="text-[10px] font-mono text-emerald-400 uppercase font-black">ACH Settlement • Managed in Provider Console</div>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-black border border-emerald-500/30">
             VERIFIED
