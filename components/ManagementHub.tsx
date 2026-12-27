@@ -114,7 +114,7 @@ const ManagementHub: React.FC = () => {
   };
 
   const handleUnlock = async () => {
-    const success = await unlockElite(masterKey || 'DON_EMPIRE_2026');
+    const success = await unlockElite(masterKey);
     if (success) {
       setLogs(prev => [...prev, "[SYSTEM] Master Developer Elite access confirmed and synchronized."]);
       setMasterKey('');
@@ -460,7 +460,7 @@ const ManagementHub: React.FC = () => {
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-400">
-                      Veo 3.1 video generation, Google Maps grounding, Gemini Pro, 99,999 tokens, and ad-free tools. All 20 Empire Apps are free for everyone.
+                      Gemini Omni video generation, Google Maps grounding, Gemini Pro, 99,999 tokens, and ad-free tools. All 20 Empire Apps are free for everyone.
                     </p>
                   </div>
                 ) : (

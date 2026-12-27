@@ -80,6 +80,12 @@ const App: React.FC = () => {
     setShowPricing(false);
   };
 
+  useEffect(() => {
+    if (!isMasterDeveloper && activeTab === ('management' as any)) {
+      setActiveTab(AppTab.CHAT);
+    }
+  }, [isMasterDeveloper, activeTab]);
+
   const tabs = [
     { id: AppTab.DECOYS, label: 'Flagship Apps (1-6)', icon: '🚀' },
     { id: AppTab.CHAT, label: 'OmniChat', icon: '✨' },
@@ -90,7 +96,7 @@ const App: React.FC = () => {
     { id: AppTab.LAW_MEDICAL, label: 'Empire Apps', icon: '🏛️' },
     { id: AppTab.CODE, label: 'Code', icon: '💻' },
     { id: AppTab.HEALTH, label: 'Health', icon: '❤️' },
-    { id: 'management', label: 'Admin', icon: '⚙️' },
+    ...(isMasterDeveloper ? [{ id: 'management', label: 'Admin', icon: '⚙️' }] : []),
   ];
 
   if (loading) {
@@ -241,14 +247,20 @@ const App: React.FC = () => {
             <SeriesPreview 
               tier={tier} 
               devMode={devMode} 
-              onLaunchEmpire={() => setActiveTab('management' as any)} 
+              onLaunchEmpire={() => {
+                if (isMasterDeveloper) {
+                  setActiveTab('management' as any);
+                } else {
+                  setShowPricing(true);
+                }
+              }} 
               onLaunchDecoys={() => setActiveTab(AppTab.DECOYS)}
             />
           )}
           {activeTab === AppTab.LAW_MEDICAL && <LawMedicalHub tier={tier} />}
           {activeTab === AppTab.CODE && <CodeSmith tier={tier} />}
           {activeTab === AppTab.HEALTH && <HealthSync tier={tier} />}
-          {activeTab === 'management' as any && <ManagementHub />}
+          {isMasterDeveloper && activeTab === 'management' as any && <ManagementHub />}
         </div>
       </main>
 
