@@ -34,27 +34,70 @@ interface UserContextType {
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
+const VALID_TIERS: ReadonlyArray<SubscriptionTier> = [
+  SubscriptionTier.FREE,
+  SubscriptionTier.BASIC,
+  SubscriptionTier.PRO,
+  SubscriptionTier.ELITE,
+];
+
+const parseAdminEmails = (): string[] => {
+  const raw = typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_ADMIN_EMAILS || '') : '';
+  return raw
+    .split(',')
+    .map((e: string) => e.trim().toLowerCase())
+    .filter(Boolean);
+};
+
+const isAdminEmail = (email?: string | null): boolean => {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  const allowlist = parseAdminEmails();
+  return allowlist.includes(normalized);
+};
+
+const isValidTier = (value: string | null): value is SubscriptionTier => {
+  return value !== null && VALID_TIERS.includes(value as SubscriptionTier);
+};
+
+const clearLegacyMasterGrantIfPresent = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem('empire_master_developer') === 'true') {
+      localStorage.removeItem('empire_master_developer');
+      localStorage.removeItem('empire_tier');
+      localStorage.removeItem('empire_tokens');
+      localStorage.removeItem('empire_owned_items');
+      localStorage.removeItem('empire_active_badge');
+    }
+  } catch {
+    // Ignore storage access errors in restricted WebViews
+  }
+};
+
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Clean up legacy auto-granted localStorage privilege before reading initial state
+  clearLegacyMasterGrantIfPresent();
+
   const [user, setUser] = useState<User | null>(null);
   const [tier, setTier] = useState<SubscriptionTier>(() => {
     if (typeof window !== 'undefined') {
       const savedTier = localStorage.getItem('empire_tier');
-      if (savedTier === SubscriptionTier.ELITE || savedTier === SubscriptionTier.PRO || savedTier === SubscriptionTier.FREE) {
-        return savedTier as SubscriptionTier;
+      if (isValidTier(savedTier)) {
+        return savedTier;
       }
     }
-    // Default to ELITE for Master Developer
-    return SubscriptionTier.ELITE;
+    return SubscriptionTier.FREE;
   });
-  const [isMasterDeveloper, setIsMasterDeveloper] = useState<boolean>(true);
+  const [isMasterDeveloper, setIsMasterDeveloper] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [taskCount, setTaskCount] = useState(0);
   const [tokens, setTokens] = useState(() => {
     if (typeof window !== 'undefined') {
-      const saved = parseInt(localStorage.getItem('empire_tokens') || '0', 10);
-      return saved > 0 ? saved : 99999;
+      const saved = parseInt(localStorage.getItem('empire_tokens') || '', 10);
+      return Number.isFinite(saved) && saved >= 0 ? saved : 3;
     }
-    return 99999;
+    return 3;
   });
   const [consecutiveLogins, setConsecutiveLogins] = useState(0);
   const [lastLoginDate, setLastLoginDate] = useState<string | null>(null);
@@ -69,27 +112,28 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ]);
 
   useEffect(() => {
-    // LocalStorage initialization fallback
-    const savedTier = localStorage.getItem('empire_tier') as SubscriptionTier;
-    const activeTier = savedTier || SubscriptionTier.ELITE;
-    localStorage.setItem('empire_tier', activeTier);
-    localStorage.setItem('empire_master_developer', 'true');
+    clearLegacyMasterGrantIfPresent();
+    // LocalStorage initialization for non-Firebase / unauthenticated sessions (no automatic Elite or Admin grant)
+    const savedTier = localStorage.getItem('empire_tier');
+    const activeTier = isValidTier(savedTier) ? savedTier : SubscriptionTier.FREE;
     setTier(activeTier);
-    setIsMasterDeveloper(true);
+    setIsMasterDeveloper(false);
 
-    const localTokens = parseInt(localStorage.getItem('empire_tokens') || '99999', 10) || 99999;
-    const localConsecutive = parseInt(localStorage.getItem('empire_consecutive') || '0') || 0;
+    const parsedTokens = parseInt(localStorage.getItem('empire_tokens') || '', 10);
+    const localTokens = Number.isFinite(parsedTokens) && parsedTokens >= 0 ? parsedTokens : 3;
+    const localConsecutive = parseInt(localStorage.getItem('empire_consecutive') || '0', 10) || 0;
     const localLastLogin = localStorage.getItem('empire_last_login');
-    let localOwned = [];
+    let localOwned: string[] = [];
     try {
       const stored = localStorage.getItem('empire_owned_items');
       if (stored && stored !== 'undefined') {
-        localOwned = JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) localOwned = parsed;
       }
     } catch (e) {
       console.error("Failed to parse owned items", e);
     }
-    const localBadge = localStorage.getItem('empire_active_badge') || 'badge_founder';
+    const localBadge = localStorage.getItem('empire_active_badge') || null;
     
     const today = new Date().toISOString().split('T')[0];
     
@@ -112,7 +156,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setConsecutiveLogins(currentConsecutive);
     setLastLoginDate(localLastLogin);
     setClaimedToday(isClaimed);
-    setOwnedItems(localOwned.length > 0 ? localOwned : ['badge_founder', 'badge_ai_master', 'badge_elite_patron']);
+    setOwnedItems(localOwned);
     setActiveBadge(localBadge);
 
     if (!isFirebaseConfigured || !auth || !db) {
@@ -120,64 +164,75 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    let unsubscribeDoc: (() => void) | null = null;
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+      if (unsubscribeDoc) {
+        unsubscribeDoc();
+        unsubscribeDoc = null;
+      }
+
       setUser(currentUser);
-      
-      const isDon = currentUser?.email?.toLowerCase().includes('dondonaldson800') || 
-                    localStorage.getItem('empire_master_developer') === 'true';
+      const adminByEmail = isAdminEmail(currentUser?.email);
       
       if (currentUser && db) {
-        // Listen for tier changes in Firestore
         const userDocRef = doc(db, 'users', currentUser.uid);
         
-        // Initial fetch
         try {
           const userDoc = await getDoc(userDocRef);
 
           if (userDoc.exists()) {
             const data = userDoc.data();
-            let currentTier = isDon ? SubscriptionTier.ELITE : (data.tier || SubscriptionTier.FREE);
+            const isMaster = adminByEmail || data.isMasterDeveloper === true;
+            const currentTier = isMaster
+              ? SubscriptionTier.ELITE
+              : (isValidTier(data.tier) ? data.tier : SubscriptionTier.FREE);
             
             setTier(currentTier);
-            setIsMasterDeveloper(isDon);
+            setIsMasterDeveloper(isMaster);
             
-            const dbTokens = isDon ? 99999 : (data.tokens !== undefined ? data.tokens : 3);
+            const dbTokens = isMaster ? 99999 : (typeof data.tokens === 'number' ? data.tokens : 3);
             const dbConsecutive = data.consecutiveLogins || 1;
             const dbLastLogin = data.lastLoginDate || null;
-            const dbOwned = data.ownedItems || (isDon ? ['badge_founder', 'badge_ai_master', 'badge_elite_patron'] : []);
-            const dbBadge = data.activeBadge || (isDon ? 'badge_founder' : null);
+            const dbOwned = Array.isArray(data.ownedItems)
+              ? data.ownedItems
+              : (isMaster ? ['badge_founder', 'badge_ai_master', 'badge_elite_patron'] : []);
+            const dbBadge = data.activeBadge || (isMaster ? 'badge_founder' : null);
             
             setTokens(dbTokens);
             setConsecutiveLogins(dbConsecutive);
             setLastLoginDate(dbLastLogin);
-            setClaimedToday(true);
+            setClaimedToday(dbLastLogin === today);
             setOwnedItems(dbOwned);
             setActiveBadge(dbBadge);
           } else {
-            const initialTier = isDon ? SubscriptionTier.ELITE : SubscriptionTier.FREE;
-            const initialTokens = isDon ? 99999 : 3;
-            // Create user doc if it doesn't exist
+            const initialTier = adminByEmail ? SubscriptionTier.ELITE : SubscriptionTier.FREE;
+            const initialTokens = adminByEmail ? 99999 : 3;
+            const initialOwned = adminByEmail ? ['badge_founder', 'badge_ai_master', 'badge_elite_patron'] : [];
+            const initialBadge = adminByEmail ? 'badge_founder' : null;
+
             await setDoc(userDocRef, {
               email: currentUser.email,
               tier: initialTier,
+              isMasterDeveloper: adminByEmail,
               createdAt: new Date().toISOString(),
               tokens: initialTokens,
               consecutiveLogins: 1,
-              lastLoginDate: new Date().toISOString(),
-              ownedItems: isDon ? ['badge_founder', 'badge_ai_master', 'badge_elite_patron'] : [],
-              activeBadge: isDon ? 'badge_founder' : null
+              lastLoginDate: today,
+              ownedItems: initialOwned,
+              activeBadge: initialBadge
             });
             setTier(initialTier);
             setTokens(initialTokens);
-            setIsMasterDeveloper(isDon);
+            setIsMasterDeveloper(adminByEmail);
             setConsecutiveLogins(1);
             setClaimedToday(true);
-            setOwnedItems(isDon ? ['badge_founder', 'badge_ai_master', 'badge_elite_patron'] : []);
-            setActiveBadge(isDon ? 'badge_founder' : null);
+            setOwnedItems(initialOwned);
+            setActiveBadge(initialBadge);
           }
         } catch (error) {
           console.error("Error fetching or creating user doc:", error);
-          if (isDon) {
+          if (adminByEmail) {
             setTier(SubscriptionTier.ELITE);
             setTokens(99999);
             setIsMasterDeveloper(true);
@@ -188,13 +243,17 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        // Real-time listener
-        const unsubscribeDoc = onSnapshot(userDocRef, (doc) => {
-          if (doc.exists()) {
-            const data = doc.data();
-            setTier(isDon ? SubscriptionTier.ELITE : (data.tier || SubscriptionTier.FREE));
-            if (data.tokens !== undefined) setTokens(isDon ? 99999 : data.tokens);
-            if (data.ownedItems !== undefined) setOwnedItems(data.ownedItems);
+        // Real-time listener (properly cleaned up on auth change or unmount)
+        unsubscribeDoc = onSnapshot(userDocRef, (snapshot) => {
+          if (snapshot.exists()) {
+            const data = snapshot.data();
+            const isMaster = adminByEmail || data.isMasterDeveloper === true;
+            setIsMasterDeveloper(isMaster);
+            setTier(isMaster ? SubscriptionTier.ELITE : (isValidTier(data.tier) ? data.tier : SubscriptionTier.FREE));
+            if (typeof data.tokens === 'number' || isMaster) {
+              setTokens(isMaster ? 99999 : data.tokens);
+            }
+            if (Array.isArray(data.ownedItems)) setOwnedItems(data.ownedItems);
             if (data.activeBadge !== undefined) setActiveBadge(data.activeBadge);
           }
         }, (error) => {
@@ -202,24 +261,20 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
 
         setLoading(false);
-        return () => unsubscribeDoc();
       } else {
-        const isMaster = localStorage.getItem('empire_master_developer') === 'true';
-        if (isMaster) {
-          setTier(SubscriptionTier.ELITE);
-          setTokens(99999);
-          setIsMasterDeveloper(true);
-        } else {
-          // Regular unauthenticated user must pay or use trial
-          setTier(SubscriptionTier.FREE);
-          setTokens(3);
-          setIsMasterDeveloper(false);
-        }
+        setTier(SubscriptionTier.FREE);
+        setTokens(3);
+        setIsMasterDeveloper(false);
+        setOwnedItems([]);
+        setActiveBadge(null);
         setLoading(false);
       }
     });
 
-    return () => unsubscribeAuth();
+    return () => {
+      if (unsubscribeDoc) unsubscribeDoc();
+      unsubscribeAuth();
+    };
   }, []);
 
   const signIn = async () => {
@@ -238,6 +293,13 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!auth) return;
     try {
       await signOut(auth);
+      setIsMasterDeveloper(false);
+      setTier(SubscriptionTier.FREE);
+      setTokens(3);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('empire_master_developer');
+        localStorage.removeItem('empire_tier');
+      }
     } catch (error) {
       console.error("Logout error", error);
     }
@@ -258,12 +320,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const startEliteAccess = async () => {
+  const grantMasterEliteState = async () => {
     setTier(SubscriptionTier.ELITE);
     setIsMasterDeveloper(true);
     if (typeof window !== 'undefined') {
       localStorage.setItem('empire_tier', SubscriptionTier.ELITE);
-      localStorage.setItem('empire_master_developer', 'true');
       if (tokens < 10000) {
         setTokens(99999);
         localStorage.setItem('empire_tokens', '99999');
@@ -288,13 +349,26 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const startEliteAccess = async () => {
+    if (!isMasterDeveloper && !isAdminEmail(user?.email)) {
+      console.warn("startEliteAccess blocked: user is not an authorized master developer.");
+      return;
+    }
+    await grantMasterEliteState();
+  };
+
   const unlockElite = async (secret?: string): Promise<boolean> => {
-    // Secret values or master developer bypass
-    if (!secret || secret === 'DON_EMPIRE_2026' || secret.toUpperCase() === 'MASTER_DEV' || secret.toUpperCase() === 'ELITE') {
-      await startEliteAccess();
+    if (isMasterDeveloper || isAdminEmail(user?.email)) {
+      await grantMasterEliteState();
       return true;
     }
-    return false;
+    const configuredCode = typeof import.meta !== 'undefined' ? (import.meta.env?.VITE_MASTER_UNLOCK_CODE || '').trim() : '';
+    const provided = (secret || '').trim();
+    if (!configuredCode || !provided || provided !== configuredCode) {
+      return false;
+    }
+    await grantMasterEliteState();
+    return true;
   };
 
   const incrementTaskCount = () => {
@@ -431,6 +505,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('empire_owned_items');
     localStorage.removeItem('empire_active_badge');
     localStorage.removeItem('empire_task_count');
+    localStorage.removeItem('empire_tier');
+    localStorage.removeItem('empire_master_developer');
 
     if (user && db) {
       const userDocRef = doc(db, 'users', user.uid);
