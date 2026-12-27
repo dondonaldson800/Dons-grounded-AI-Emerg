@@ -665,12 +665,12 @@ const ManagementHub: React.FC = () => {
                       <span className="text-base font-bold text-[#00D632]">$</span>
                       <span className="text-xs font-black text-white">Cash App Payouts</span>
                     </div>
-                    <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-[#00D632]/20 text-[#00D632] font-black">
-                      ACTIVE
+                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded font-black ${paymentConfig.cashAppTag ? 'bg-[#00D632]/20 text-[#00D632]' : 'bg-amber-500/20 text-amber-400'}`}>
+                      {paymentConfig.cashAppTag ? 'ACTIVE' : 'UNSET'}
                     </span>
                   </div>
                   <div className="text-sm font-mono text-white font-bold bg-slate-900/60 p-2 rounded-xl border border-slate-800 truncate">
-                    {paymentConfig.cashAppTag}
+                    {paymentConfig.cashAppTag || 'Not configured (VITE_CASHAPP_CASHTAG)'}
                   </div>
                   <p className="text-[10px] text-slate-400">
                     Direct user-to-merchant peer payments with instant verification.
@@ -810,7 +810,7 @@ const ManagementHub: React.FC = () => {
                     type="text"
                     value={cashAppTagInput}
                     onChange={(e) => setCashAppTagInput(e.target.value)}
-                    placeholder="$DonDonaldson800"
+                    placeholder="$YourCashtag"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs font-mono text-[#00D632] font-bold focus:outline-none focus:border-[#00D632] transition-colors"
                   />
                 </div>

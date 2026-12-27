@@ -10,7 +10,7 @@ export interface BankPayoutDetails {
 }
 
 export interface PaymentConfig {
-  cashAppTag: string; // e.g. $DonDonaldson800
+  cashAppTag: string; // Set via VITE_CASHAPP_CASHTAG environment variable
   payPalTag: string; // e.g. dondonaldson800 for paypal.me/dondonaldson800
   payPalEmail: string; // e.g. dondonaldson800@gmail.com
   stripePublicKey: string; // e.g. pk_live_... or pk_test_...
@@ -49,7 +49,7 @@ export interface PaymentTransaction {
 }
 
 const DEFAULT_CONFIG: PaymentConfig = {
-  cashAppTag: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CASHAPP_CASHTAG) || '$DonDonaldson800',
+  cashAppTag: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CASHAPP_CASHTAG) || '',
   payPalTag: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PAYPAL_TAG) || 'dondonaldson800',
   payPalEmail: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_PAYPAL_EMAIL) || 'dondonaldson800@gmail.com',
   stripePublicKey: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_STRIPE_PUBLIC_KEY) || 'pk_live_51EmpireDon2026SecureGroundedAI',
@@ -140,7 +140,7 @@ export function recordTransaction(tx: Omit<PaymentTransaction, 'id' | 'date' | '
   const cfg = getPaymentConfig();
   let payoutDestination = `ACH Direct Deposit (Routing: ${cfg.bankRoutingNumber} ••••${cfg.bankAccountLast4})`;
   if (tx.provider === 'cashapp') {
-    payoutDestination = `Cash App (${cfg.cashAppTag}) ➔ Bank Direct Deposit (••••${cfg.bankAccountLast4})`;
+    payoutDestination = `Cash App (${cfg.cashAppTag || 'Unconfigured'}) ➔ Bank Direct Deposit (••••${cfg.bankAccountLast4})`;
   } else if (tx.provider === 'paypal') {
     payoutDestination = `PayPal (${cfg.payPalEmail}) ➔ ACH Transfer (••••${cfg.bankAccountLast4})`;
   } else if (tx.provider === 'stripe') {
@@ -169,7 +169,8 @@ export function recordTransaction(tx: Omit<PaymentTransaction, 'id' | 'date' | '
 }
 
 export function formatCashAppUrl(tag: string, amount?: number): string {
-  const cleanTag = tag.replace('$', '').trim();
+  const cleanTag = tag.replace(/^\$+/, '').trim();
+  if (!cleanTag) return '';
   if (amount && amount > 0) {
     return `https://cash.app/$${cleanTag}/${amount}`;
   }
