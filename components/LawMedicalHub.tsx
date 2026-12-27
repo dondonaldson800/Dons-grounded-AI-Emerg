@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SubscriptionTier } from '../types';
-import { GoogleGenAI } from "@google/genai";
+import { getAIInstance, GEMINI_MODELS } from "../services/gemini";
 import { getTheme, ALL_EMPIRE_APPS, AppConfig } from '../themeManager';
 import { AppInteractiveTools } from './AppInteractiveTools';
 
@@ -59,11 +59,10 @@ const LawMedicalHub: React.FC<LawMedicalHubProps> = ({ tier }) => {
     setGroundingLinks([]);
 
     try {
-      const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY || (import.meta as any).env?.VITE_GEMINI_API_KEY || '';
-      const ai = new GoogleGenAI({ apiKey });
+      const ai = getAIInstance();
 
       const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: GEMINI_MODELS.FLASH_3_8,
         contents: `You are Don's specialized ${theme.promptRole} for ${theme.name} (${theme.id}/20).
 Provide an in-depth, grounded, and professional analysis for the user query.
 Use structured markdown, clear action items, and relevant legal/statute/clinical/trade standards.

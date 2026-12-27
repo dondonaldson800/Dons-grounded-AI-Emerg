@@ -25,3 +25,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Signing keystores and local credentials (never commit)
+*.p12
+*.jks
+*.keystore
+credentials.json

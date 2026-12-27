@@ -7,13 +7,26 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Release Version Tag (e.g., v1.0.0)'
+        description: 'Release Version Tag (e.g., v1.4.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.4.0'
       release_title:
         description: 'Release Title'
         required: false
         default: "Don's Grounded AI Empire Official Release"
+      build_type:
+        description: 'Build Type (auto uses release when signing secrets are set)'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - release
+          - debug
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,24 +35,51 @@ jobs:
     permissions:
       contents: write
 
+    env:
+      # NOTE: Remove GEMINI_API_KEY / VITE_GEMINI_API_KEY from client builds once mobile traffic routes through a hosted backend.
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_CASHAPP_CASHTAG: ${{ secrets.VITE_CASHAPP_CASHTAG }}
+      VITE_PAYPAL_EMAIL: ${{ secrets.VITE_PAYPAL_EMAIL }}
+      VITE_PAYPAL_TAG: ${{ secrets.VITE_PAYPAL_TAG }}
+      VITE_STRIPE_PUBLIC_KEY: ${{ secrets.VITE_STRIPE_PUBLIC_KEY }}
+      VITE_STRIPE_ACCOUNT_ID: ${{ secrets.VITE_STRIPE_ACCOUNT_ID }}
+      VITE_PAYOUT_BANK_NAME: ${{ secrets.VITE_PAYOUT_BANK_NAME }}
+      VITE_PAYOUT_ACCOUNT_LAST4: ${{ secrets.VITE_PAYOUT_ACCOUNT_LAST4 }}
+      VITE_STRIPE_PAYMENT_LINK_BASIC: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_BASIC }}
+      VITE_STRIPE_PAYMENT_LINK_PRO: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_PRO }}
+      VITE_STRIPE_PAYMENT_LINK_ELITE: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_ELITE }}
+      VITE_STRIPE_PAYMENT_LINK_TOKENS_STARTER: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_STARTER }}
+      VITE_STRIPE_PAYMENT_LINK_TOKENS_CREATOR: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_CREATOR }}
+      VITE_STRIPE_PAYMENT_LINK_TOKENS_PRO: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_PRO }}
+      VITE_STRIPE_PAYMENT_LINK_TOKENS_VAULT: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_VAULT }}
+
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v4
 
-      - name: Setup Node.js (v20)
+      - name: Setup Node.js (v22)
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '22.18.0'
+          cache: 'npm'
 
-      - name: Setup Java JDK 17
+      - name: Setup Java JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'zulu'
 
-      - name: Install Dependencies & Build Web
+      - name: Install Dependencies, Type-Check & Build Web
         run: |
           npm install
+          npm run lint
           npm run build
 
       - name: Sync Capacitor Android
@@ -49,11 +89,43 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Configure Android Signing
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BUILD_TYPE="${{ github.event.inputs.build_type || 'auto' }}"
+          if [ "$BUILD_TYPE" != "debug" ] && [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.p12"
+            echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "✅ Release signing configured from GitHub Secrets."
+          else
+            if [ "$BUILD_TYPE" = "release" ]; then
+              echo "::error::Release build requested, but ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets are required."
+              exit 1
+            fi
+            echo "::warning::Android signing secrets not configured; falling back to debug builds (not suitable for Google Play upload)."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Android APK and AAB
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug bundleDebug --no-daemon
+          if [ "${{ steps.signing.outputs.mode }}" = "release" ]; then
+            ./gradlew assembleRelease bundleRelease --no-daemon
+          else
+            ./gradlew assembleDebug bundleDebug --no-daemon
+          fi
 
       - name: Prepare Release Assets
         run: |
@@ -62,11 +134,19 @@ jobs:
           if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
             TAG="${{ github.event.inputs.version_tag }}"
           fi
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/DonsGroundedAI-${TAG}.apk || true
-          cp android/app/build/outputs/bundle/debug/app-debug.aab release-artifacts/DonsGroundedAI-${TAG}.aab || true
+          MODE="${{ steps.signing.outputs.mode }}"
+          cp "android/app/build/outputs/apk/${MODE}/app-${MODE}.apk" "release-artifacts/DonsGroundedAI-${TAG}-${MODE}.apk"
+          cp "android/app/build/outputs/bundle/${MODE}/app-${MODE}.aab" "release-artifacts/DonsGroundedAI-${TAG}-${MODE}.aab"
           if [ -f "export_all_store_skus.json" ]; then
             cp export_all_store_skus.json release-artifacts/
           fi
+
+      - name: Upload Packaged Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dons-grounded-ai-release-artifacts-${{ steps.signing.outputs.mode }}
+          path: release-artifacts/*
+          retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

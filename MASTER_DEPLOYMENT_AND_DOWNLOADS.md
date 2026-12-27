@@ -89,8 +89,8 @@ Run either command in your terminal or via EAS:
    * *Action:* In [admob.google.com](https://admob.google.com), verify your identity and link your published store URL once live.
 
 2. **Cash App:**
-   * Configured for `$DonDonaldson800`
-   * Direct deep-link: `https://cash.app/$DonDonaldson800`
+   * Configured via the `VITE_CASHAPP_CASHTAG` environment variable (and GitHub Actions secret for Android/Release builds)
+   * Direct deep-link generated dynamically via `formatCashAppUrl` from `VITE_CASHAPP_CASHTAG`
 
 3. **Stripe & Direct Payouts:**
    * Configured in `services/paymentService.ts`

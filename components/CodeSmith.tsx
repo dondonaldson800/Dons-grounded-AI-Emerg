@@ -37,7 +37,7 @@ const CodeSmith: React.FC<CodeSmithProps> = ({ tier }) => {
       const result = await runChat(
         `You are Code Smith, an elite Master Developer AI assistant. Help the user with the following coding request: ${userMsg}`,
         messages,
-        { model: 'gemini-3-flash-preview', thinking: true }
+        { model: 'gemini-3.8-flash', thinking: true }
       );
 
       setMessages(prev => [...prev, { role: 'model', text: result.text || 'No response generated.' }]);

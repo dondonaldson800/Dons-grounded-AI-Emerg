@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { SubscriptionTier } from '../types';
-import { GoogleGenAI } from "@google/genai";
+import { getAIInstance, GEMINI_MODELS } from "../services/gemini";
 import { useUser } from '../contexts/UserContext';
 
 interface HealthSyncProps {
@@ -20,9 +20,9 @@ const HealthSync: React.FC<HealthSyncProps> = ({ tier }) => {
     setResponse('');
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
+      const ai = getAIInstance();
       const result = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
+        model: GEMINI_MODELS.FLASH_3_8,
         contents: `Analyze the following health/medical query and provide grounded, helpful information. 
         IMPORTANT: Include a clear medical disclaimer stating this is not professional advice.
         

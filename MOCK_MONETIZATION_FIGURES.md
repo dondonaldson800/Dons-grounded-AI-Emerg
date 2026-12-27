@@ -3,7 +3,7 @@
 **Project:** Don's Grounded AI Empire (20-Application Series)  
 **Package Identifier:** `com.donsempire.groundedai`  
 **Distribution Channels:** Google Play Store • Amazon Appstore • Samsung Galaxy Store  
-**Direct Payout Route:** Sutton Bank ACH Direct Deposit (`•••• 9368`, Routing `071923284`)
+**Direct Payout Route:** Configured via provider payout console (set optional display metadata with `VITE_PAYOUT_BANK_NAME` / `VITE_PAYOUT_ACCOUNT_LAST4`)
 
 ---
 

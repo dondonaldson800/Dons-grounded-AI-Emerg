@@ -2,15 +2,45 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
-import { exec } from "child_process";
+import { execFile } from "child_process";
+import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const DEFAULT_MODEL = "gemini-3.8-flash";
+const FAST_MODEL = "gemini-3.5-flash-lite";
+const THINKING_MODEL = "gemini-3.1-pro-preview";
+
 function getAIClient(customKey?: string) {
   const apiKey = customKey || process.env.GEMINI_API_KEY || process.env.API_KEY || "";
   return new GoogleGenAI({ apiKey });
+}
+
+function buildChatContents(history: any[], currentParts: any[]) {
+  const turns: Array<{ role: "user" | "model"; parts: any[] }> = [];
+  if (Array.isArray(history)) {
+    for (const item of history) {
+      const text = typeof item?.text === "string" ? item.text.trim() : "";
+      if (!text) continue;
+      const role: "user" | "model" = item.role === "user" ? "user" : "model";
+      // Skip leading model welcome greetings so multi-turn contents start with a user turn
+      if (turns.length === 0 && role === "model") continue;
+      turns.push({ role, parts: [{ text }] });
+    }
+  }
+  turns.push({ role: "user", parts: currentParts });
+  return turns;
+}
+
+function isAuthorizedBuildRequest(providedToken: string | undefined): boolean {
+  const expectedToken = process.env.ADMIN_BUILD_TOKEN;
+  if (!expectedToken || !providedToken) return false;
+  const expectedBuf = Buffer.from(expectedToken);
+  const providedBuf = Buffer.from(providedToken);
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
 }
 
 async function startServer() {
@@ -27,11 +57,10 @@ async function startServer() {
   // API Health & Status
   app.get("/api/health", (req, res) => {
     const hasKey = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
-    res.json({ 
-      status: "ok", 
+    res.json({
+      status: "ok",
       message: "Don's Empire Backend is Live",
-      geminiConfigured: hasKey,
-      envKeys: Object.keys(process.env).filter(k => k.includes('EXPO') || k.includes('GEMINI') || k.includes('API_KEY'))
+      geminiConfigured: hasKey
     });
   });
 
@@ -47,8 +76,8 @@ async function startServer() {
       const ai = getAIClient(customKey);
       const { message, history, options = {} } = req.body;
 
-      let modelName = options.model || (options.thinking ? "gemini-3.1-pro-preview" : "gemini-2.5-flash");
-      if (options.lowLatency) modelName = "gemini-2.5-flash";
+      let modelName = options.model || (options.thinking ? THINKING_MODEL : DEFAULT_MODEL);
+      if (options.lowLatency) modelName = FAST_MODEL;
 
       const config: any = {};
       if (options.thinking) {
@@ -67,10 +96,12 @@ async function startServer() {
         });
       }
 
+      const contents = buildChatContents(history, parts);
+
       try {
         const response = await ai.models.generateContent({
           model: modelName,
-          contents: { parts },
+          contents,
           config
         });
 
@@ -80,16 +111,16 @@ async function startServer() {
           groundingChunks: response.candidates?.[0]?.groundingMetadata?.groundingChunks || []
         });
       } catch (primaryErr: any) {
-        console.warn(`Primary chat with ${modelName} failed, retrying with gemini-2.5-flash:`, primaryErr?.message);
+        console.warn(`Primary chat with ${modelName} failed, retrying with ${FAST_MODEL}:`, primaryErr?.message);
         const fallbackResponse = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
-          contents: { parts },
+          model: FAST_MODEL,
+          contents,
           config: options.search ? { tools: [{ googleSearch: {} }] } : {}
         });
 
         res.json({
           text: fallbackResponse.text || "No response received.",
-          modelUsed: "gemini-2.5-flash (fallback)",
+          modelUsed: `${FAST_MODEL} (fallback)`,
           groundingChunks: fallbackResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || []
         });
       }
@@ -120,7 +151,7 @@ async function startServer() {
 
       try {
         const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: DEFAULT_MODEL,
           contents,
           config
         });
@@ -131,11 +162,11 @@ async function startServer() {
           uri: chunk.web?.uri
         })).filter((l: any) => l.uri);
       } catch (err: any) {
-        console.warn("Universal prompt retry:", err?.message);
+        console.warn(`Universal prompt retry with ${FAST_MODEL}:`, err?.message);
         const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: FAST_MODEL,
           contents,
-          config: {}
+          config: { systemInstruction: config.systemInstruction }
         });
         responseText = response.text || "No analysis generated.";
       }
@@ -203,7 +234,7 @@ async function startServer() {
       const { query } = req.body;
 
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: DEFAULT_MODEL,
         contents: query || "Trending tech news",
         config: {
           tools: [{ googleSearch: {} }]
@@ -234,7 +265,7 @@ async function startServer() {
       const { query, location } = req.body;
 
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: DEFAULT_MODEL,
         contents: query || "Find places nearby",
         config: {
           tools: [{ googleMaps: {} }],
@@ -265,20 +296,34 @@ async function startServer() {
     }
   });
 
-  // EAS Build Trigger
+  // Authenticated EAS Build Trigger (requires ADMIN_BUILD_TOKEN in server environment)
   app.post("/api/build", (req, res) => {
-    console.log("Triggering EAS Build...");
+    if (!process.env.ADMIN_BUILD_TOKEN) {
+      return res.status(503).json({ error: "Build endpoint disabled: ADMIN_BUILD_TOKEN is not configured" });
+    }
+    const providedToken = req.headers["x-admin-build-token"] as string | undefined;
+    if (!isAuthorizedBuildRequest(providedToken)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
     const token = process.env.EXPO_TOKEN;
     if (!token) {
       return res.status(400).json({ error: "EXPO_TOKEN not found in server environment" });
     }
-    exec(`EXPO_TOKEN=${token} npx eas build --platform android --profile preview --non-interactive > build.log 2>&1`, (error) => {
-      if (error) {
-        console.error(`Build error: ${error.message}`);
-      }
-    });
 
-    res.json({ status: "Build triggered", logFile: "/build.log" });
+    console.log("Triggering authenticated EAS Build...");
+    execFile(
+      "npx",
+      ["eas", "build", "--platform", "android", "--profile", "preview", "--non-interactive"],
+      { env: { ...process.env, EXPO_TOKEN: token } },
+      (error) => {
+        if (error) {
+          console.error(`Build error: ${error.message}`);
+        }
+      }
+    );
+
+    res.json({ status: "Build triggered" });
   });
 
   // Empire stats

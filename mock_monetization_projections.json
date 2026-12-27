@@ -162,9 +162,7 @@
   ],
   "verified_payout_destination": {
     "method": "Direct Deposit ACH",
-    "bank_name": "Sutton Bank (Cash App)",
-    "routing_number": "071923284",
-    "account_number_ending": "9368",
-    "status": "VERIFIED_ACTIVE"
+    "bank_name": "Configured in provider payout console",
+    "status": "MANAGED_EXTERNALLY"
   }
 }

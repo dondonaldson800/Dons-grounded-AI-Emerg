@@ -232,24 +232,25 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-black text-[#00D632] uppercase tracking-wider flex items-center gap-1.5">
                       <span>$</span>
-                      <span>Don's Cash App Tag</span>
+                      <span>Cash App Tag</span>
                     </span>
                     <button
                       onClick={handleCopyCashtag}
-                      className="px-2.5 py-1 rounded bg-[#00D632] text-slate-950 font-black text-[10px] uppercase hover:bg-[#00bd2c] transition-all cursor-pointer"
+                      disabled={!config.cashAppTag}
+                      className="px-2.5 py-1 rounded bg-[#00D632] text-slate-950 font-black text-[10px] uppercase hover:bg-[#00bd2c] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {copiedTag ? '✓ Copied' : 'Copy $tag'}
                     </button>
                   </div>
 
                   <div className="text-xl sm:text-2xl font-black text-white font-mono tracking-tight bg-slate-950/80 p-3 rounded-xl border border-slate-800 text-center">
-                    {config.cashAppTag}
+                    {config.cashAppTag || 'Not configured (VITE_CASHAPP_CASHTAG)'}
                   </div>
 
                   <div className="text-[11px] text-slate-300 space-y-1">
                     <p>
                       <strong>Step 1:</strong> Send <span className="text-[#00D632] font-bold">{item.formattedPrice}</span> directly to{' '}
-                      <span className="font-mono text-white font-bold">{config.cashAppTag}</span>.
+                      <span className="font-mono text-white font-bold">{config.cashAppTag || 'configured Cash App tag'}</span>.
                     </p>
                     <p>
                       <strong>Step 2:</strong> In the note field, write:{' '}
@@ -257,28 +258,36 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                         EMPIRE-{user?.email?.split('@')[0] || 'APP'}
                       </code>
                     </p>
-                    <div className="pt-2 border-t border-[#00D632]/20 flex items-center justify-between text-[10px] text-slate-400">
-                      <span>Direct ACH to Cash App:</span>
-                      <span className="font-mono text-emerald-300">
-                        Sutton Bank • Routing 041215663 ••••5325
-                      </span>
-                    </div>
+                    {config.bankName && (
+                      <div className="pt-2 border-t border-[#00D632]/20 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>Settlement Route:</span>
+                        <span className="font-mono text-emerald-300">
+                          {config.bankName}{config.bankAccountLast4 ? ` ••••${config.bankAccountLast4}` : ''}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <a
-                    href={formatCashAppUrl(config.cashAppTag, item.amount)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 py-3 px-4 bg-[#00D632] hover:bg-[#00bd2c] text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <span>Launch Cash App ({item.formattedPrice})</span>
-                    <span>↗</span>
-                  </a>
+                  {config.cashAppTag ? (
+                    <a
+                      href={formatCashAppUrl(config.cashAppTag, item.amount)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-3 px-4 bg-[#00D632] hover:bg-[#00bd2c] text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span>Launch Cash App ({item.formattedPrice})</span>
+                      <span>↗</span>
+                    </a>
+                  ) : (
+                    <div className="flex-1 py-3 px-4 bg-slate-800/80 text-slate-400 font-black text-xs uppercase tracking-wider rounded-xl border border-slate-700 flex items-center justify-center">
+                      Set VITE_CASHAPP_CASHTAG to enable Cash App
+                    </div>
+                  )}
 
                   <button
-                    disabled={isProcessing}
+                    disabled={isProcessing || !config.cashAppTag}
                     onClick={() => handleActivatePurchase('cashapp')}
                     className="py-3 px-4 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all border border-slate-700 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
@@ -295,25 +304,30 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-black text-[#0070BA] uppercase tracking-wider flex items-center gap-1.5">
                       <span>🅿️</span>
-                      <span>Don's PayPal Destination</span>
+                      <span>PayPal Destination</span>
                     </span>
                     <button
                       onClick={handleCopyPaypal}
-                      className="px-2.5 py-1 rounded bg-[#0070BA] text-white font-black text-[10px] uppercase hover:bg-[#005ea6] transition-all cursor-pointer"
+                      disabled={!config.payPalEmail && !config.payPalTag}
+                      className="px-2.5 py-1 rounded bg-[#0070BA] text-white font-black text-[10px] uppercase hover:bg-[#005ea6] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {copiedPaypal ? '✓ Copied' : 'Copy PayPal'}
                     </button>
                   </div>
 
                   <div className="text-xl sm:text-2xl font-black text-white font-mono tracking-tight bg-slate-950/80 p-3 rounded-xl border border-slate-800 text-center">
-                    {config.payPalEmail}
+                    {config.payPalEmail || 'Not configured (VITE_PAYPAL_EMAIL)'}
                   </div>
 
                   <div className="text-[11px] text-slate-300 space-y-1">
                     <p>
                       <strong>Step 1:</strong> Pay <span className="text-[#0070BA] font-bold">{item.formattedPrice}</span> to{' '}
-                      <span className="font-mono text-white font-bold">{config.payPalEmail}</span> or{' '}
-                      <span className="font-mono text-indigo-300">paypal.me/{config.payPalTag}</span>.
+                      <span className="font-mono text-white font-bold">{config.payPalEmail || 'configured PayPal email'}</span>
+                      {config.payPalTag && (
+                        <>
+                          {' '}or <span className="font-mono text-indigo-300">paypal.me/{config.payPalTag}</span>
+                        </>
+                      )}.
                     </p>
                     <p>
                       <strong>Step 2:</strong> In the transfer description, write:{' '}
@@ -325,18 +339,24 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <a
-                    href={formatPayPalUrl(config.payPalTag, item.amount)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 py-3 px-4 bg-[#0070BA] hover:bg-[#005ea6] text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <span>Launch PayPal ({item.formattedPrice})</span>
-                    <span>↗</span>
-                  </a>
+                  {config.payPalTag ? (
+                    <a
+                      href={formatPayPalUrl(config.payPalTag, item.amount)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-3 px-4 bg-[#0070BA] hover:bg-[#005ea6] text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <span>Launch PayPal ({item.formattedPrice})</span>
+                      <span>↗</span>
+                    </a>
+                  ) : (
+                    <div className="flex-1 py-3 px-4 bg-slate-800/80 text-slate-400 font-black text-xs uppercase tracking-wider rounded-xl border border-slate-700 flex items-center justify-center">
+                      Set VITE_PAYPAL_TAG to enable PayPal
+                    </div>
+                  )}
 
                   <button
-                    disabled={isProcessing}
+                    disabled={isProcessing || (!config.payPalEmail && !config.payPalTag)}
                     onClick={() => handleActivatePurchase('paypal')}
                     className="py-3 px-4 bg-slate-800 hover:bg-slate-700 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all border border-slate-700 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                   >
