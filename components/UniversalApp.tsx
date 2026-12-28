@@ -3,8 +3,7 @@ import { useUser } from '../contexts/UserContext';
 import { SubscriptionTier, Message } from '../types';
 import { AppEmpireConfig, getTheme, ALL_EMPIRE_APPS, AppConfig } from '../themeManager';
 import { AppInteractiveTools } from './AppInteractiveTools';
-import { runUniversalQuery } from '../services/gemini';
-import { AdBanner } from './AdBanner';
+import { runUniversalQuery, formatAIError } from '../services/gemini';
 
 interface UniversalAppProps {
   appName?: string;
@@ -14,26 +13,28 @@ interface UniversalAppProps {
   tier: SubscriptionTier;
   onClose: () => void;
   standaloneMode?: boolean;
+  onOpenSettings?: () => void;
 }
+
+const SUPPORT_EMAIL = 'dondonaldson800@gmail.com';
 
 const UniversalApp: React.FC<UniversalAppProps> = ({
   appName,
   appKey: initialAppKey,
   appIcon,
   appDesc,
-  tier,
   onClose,
-  standaloneMode = false
+  standaloneMode = false,
+  onOpenSettings,
 }) => {
   const { incrementTaskCount } = useUser();
 
-  // Find config by initial key or appName match
-  const matchedKey = initialAppKey || Object.keys(AppEmpireConfig).find(k => 
+  const matchedKey = initialAppKey || Object.keys(AppEmpireConfig).find(k =>
     appName && (AppEmpireConfig[k].name.toLowerCase().includes(appName.toLowerCase()) || appName.toLowerCase().includes(AppEmpireConfig[k].name.toLowerCase()))
   ) || 'law';
 
   const [activeAppKey, setActiveAppKey] = useState<string>(matchedKey);
-  const [activeView, setActiveView] = useState<'consult' | 'tool' | 'lead' | 'partner'>('consult');
+  const [activeView, setActiveView] = useState<'consult' | 'tool' | 'brief'>('consult');
   const [searchGroundingActive, setSearchGroundingActive] = useState<boolean>(true);
   const [appSelectorOpen, setAppSelectorOpen] = useState<boolean>(false);
 
@@ -49,23 +50,18 @@ const UniversalApp: React.FC<UniversalAppProps> = ({
   ]);
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [lastError, setLastError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Lead state
-  const [leadName, setLeadName] = useState('');
-  const [leadEmail, setLeadEmail] = useState('');
-  const [leadPhone, setLeadPhone] = useState('');
-  const [leadValue, setLeadValue] = useState(currentConfig.leadValueEstimate.toString());
-  const [leadConsent, setLeadConsent] = useState(false);
-  const [leadSubmitted, setLeadSubmitted] = useState(false);
+  // Consultation brief preparation state (local only; never silently drops PII)
+  const [briefNotes, setBriefNotes] = useState('');
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
-  // When app switches, update initial welcome message
   const handleSwitchApp = (key: string) => {
     setActiveAppKey(key);
     setAppSelectorOpen(false);
+    setLastError(null);
     const newConfig = getTheme(key);
-    setLeadValue(newConfig.leadValueEstimate.toString());
-    setLeadSubmitted(false);
     setMessages([
       {
         role: 'model',
@@ -74,22 +70,16 @@ const UniversalApp: React.FC<UniversalAppProps> = ({
     ]);
   };
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isGenerating]);
 
   const handleSend = async (customPrompt?: string) => {
     const userMsg = customPrompt || input.trim();
     if (!userMsg) return;
 
-    // All 20 Empire Apps are free for everyone — no paywall on consults.
-    // Tokens are still used for store items, badges and perks.
-
     if (!customPrompt) setInput('');
+    setLastError(null);
     setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
     setIsGenerating(true);
     incrementTaskCount();
@@ -100,7 +90,7 @@ const UniversalApp: React.FC<UniversalAppProps> = ({
 Provide accurate, structured, and rigorous professional-grade analysis.
 Format key findings clearly with bold headings, bullet points, and practical action steps.
 Always include a brief professional advisory note at the end.`
-        : `You are Don's specialized ${currentConfig.promptRole} for ${currentConfig.name} (${currentConfig.id}/20 in Don's Grounded AI Empire). 
+        : `You are Don's specialized ${currentConfig.promptRole} for ${currentConfig.name} (${currentConfig.id}/20 in Don's Grounded AI Empire).
 Provide accurate, structured, and rigorous professional-grade analysis.
 Format key findings clearly with bold headings, bullet points, and practical action steps.
 Always include a brief professional advisory note at the end.`;
@@ -118,12 +108,14 @@ Always include a brief professional advisory note at the end.`;
         groundingLinks: links.length > 0 ? links : undefined
       }]);
     } catch (error) {
-      console.error(error);
+      console.error('UniversalApp query error:', error);
+      const errMsg = formatAIError(error);
+      setLastError(errMsg);
       setMessages(prev => [
         ...prev,
         {
           role: 'model',
-          text: `Analysis complete with local offline knowledge base. To run live search grounding, ensure an active Gemini API key is configured.`
+          text: `Request could not be completed: ${errMsg}`
         }
       ]);
     } finally {
@@ -131,46 +123,71 @@ Always include a brief professional advisory note at the end.`;
     }
   };
 
-  const handleLeadSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!leadConsent) return;
-    setLeadSubmitted(true);
+  const buildConsultationSummary = (): string => {
+    const recentExchanges = messages
+      .slice(1)
+      .map(m => `${m.role === 'user' ? 'User' : currentConfig.name}: ${m.text}`)
+      .join('\n\n');
+
+    return [
+      `Don's Grounded AI Empire — ${currentConfig.name} (App ${currentConfig.id}/20)`,
+      `Category: ${currentConfig.category}`,
+      '',
+      'Notes / Goals:',
+      briefNotes.trim() || '(No custom notes entered)',
+      '',
+      'Recent AI Session Summary:',
+      recentExchanges || '(No AI queries run in this session yet)',
+    ].join('\n');
   };
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(buildConsultationSummary());
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      setCopiedSummary(false);
+    }
+  };
+
+  const mailtoHref = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
+    `${currentConfig.name} Inquiry — Don's Grounded AI Empire`
+  )}&body=${encodeURIComponent(buildConsultationSummary().slice(0, 1800))}`;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col animate-in fade-in duration-200">
       {/* Top Header */}
-      <header className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 backdrop-blur-xl relative z-20">
-        <div className="flex items-center gap-3">
-          <div 
-            className="w-10 h-10 rounded-2xl flex items-center justify-center text-xl shadow-lg border border-slate-700/50"
+      <header className="safe-area-top px-3 sm:px-6 pb-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/90 backdrop-blur-xl relative z-20">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-lg sm:text-xl shadow-lg border border-slate-700/50 shrink-0"
             style={{ backgroundColor: `${currentConfig.primaryColor}33`, borderColor: currentConfig.primaryColor }}
           >
             {appIcon || currentConfig.icon}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-indigo-400 font-bold border border-slate-700">
-                {standaloneMode ? `STANDALONE` : `APP ${currentConfig.id}/20`}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-indigo-400 font-bold border border-slate-700">
+                {standaloneMode ? 'MODULE' : `APP ${currentConfig.id}/20`}
               </span>
-              <span className="text-[9px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-black border border-indigo-500/30 flex items-center gap-1">
-                <span>✨</span> Gemini
-              </span>
-              <h2 className="text-base md:text-lg font-black text-white">{standaloneMode && appName ? appName : currentConfig.name}</h2>
+              <h2 className="text-sm sm:text-lg font-black text-white truncate">
+                {standaloneMode && appName ? appName : currentConfig.name}
+              </h2>
             </div>
-            <p className="text-xs text-slate-400 hidden sm:block">{standaloneMode && appDesc ? appDesc : currentConfig.tagline}</p>
+            <p className="text-xs text-slate-400 hidden sm:block truncate">{standaloneMode && appDesc ? appDesc : currentConfig.tagline}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* App Switcher Dropdown Button (suppressed in Standalone Mode for store compliance) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {!standaloneMode && (
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setAppSelectorOpen(!appSelectorOpen)}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-black text-slate-200 flex items-center gap-1.5 border border-slate-700 transition-all"
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-black text-slate-200 flex items-center gap-1.5 border border-slate-700 transition-all cursor-pointer"
               >
-                <span>Switch App ({currentConfig.id}/20)</span>
+                <span>Switch ({currentConfig.id}/20)</span>
                 <span className="text-[10px]">▼</span>
               </button>
 
@@ -182,8 +199,9 @@ Always include a brief professional advisory note at the end.`;
                   {ALL_EMPIRE_APPS.map(app => (
                     <button
                       key={app.key}
+                      type="button"
                       onClick={() => handleSwitchApp(app.key)}
-                      className={`w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 transition-all text-xs ${
+                      className={`w-full text-left px-3 py-2 rounded-xl flex items-center gap-2.5 transition-all text-xs cursor-pointer ${
                         app.key === activeAppKey ? 'bg-indigo-600/30 text-white font-bold border border-indigo-500/40' : 'hover:bg-slate-800/60 text-slate-300'
                       }`}
                     >
@@ -202,9 +220,10 @@ Always include a brief professional advisory note at the end.`;
             </div>
           )}
 
-          <button 
+          <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+            className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
             title="Close Application"
           >
             ✕
@@ -213,53 +232,49 @@ Always include a brief professional advisory note at the end.`;
       </header>
 
       {/* Navigation Sub-Tabs */}
-      <div className="px-6 py-2.5 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar">
-        <div className="flex items-center gap-2">
+      <div className="px-3 sm:px-6 py-2 bg-slate-900/60 border-b border-slate-800 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar">
+        <div className="flex items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => setActiveView('consult')}
-            className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
+            className={`px-3 sm:px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${
               activeView === 'consult' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
             <span>💬</span> AI Consult
           </button>
           <button
+            type="button"
             onClick={() => setActiveView('tool')}
-            className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
+            className={`px-3 sm:px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${
               activeView === 'tool' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
             <span>⚡</span> {currentConfig.toolName.split(' ')[0]} Tool
           </button>
           <button
-            onClick={() => setActiveView('lead')}
-            className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-              activeView === 'lead' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            type="button"
+            onClick={() => setActiveView('brief')}
+            className={`px-3 sm:px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeView === 'brief' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <span>📋</span> Request Quote (${currentConfig.leadValueEstimate})
+            <span>📋</span> Summary &amp; Contact
           </button>
-          <a
-            href={currentConfig.affiliateLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-3 py-1.5 rounded-xl text-xs font-bold text-amber-400 hover:bg-amber-400/10 transition-all flex items-center gap-1 border border-amber-400/20"
-          >
-            <span>⭐</span> {currentConfig.affiliateName}
-          </a>
         </div>
 
         {activeView === 'consult' && (
           <button
+            type="button"
             onClick={() => setSearchGroundingActive(!searchGroundingActive)}
-            className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 border ${
-              searchGroundingActive 
-                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' 
+            className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 border shrink-0 cursor-pointer ${
+              searchGroundingActive
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                 : 'bg-slate-800 text-slate-500 border-slate-700'
             }`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${searchGroundingActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`}></span>
-            Search Grounding: {searchGroundingActive ? 'ON' : 'OFF'}
+            Grounding: {searchGroundingActive ? 'ON' : 'OFF'}
           </button>
         )}
       </div>
@@ -267,11 +282,27 @@ Always include a brief professional advisory note at the end.`;
       {/* Main Body */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 custom-scrollbar bg-slate-950">
         <div className="max-w-4xl mx-auto space-y-6">
+          {lastError && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span>{lastError}</span>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black uppercase text-[10px] tracking-wider shrink-0 cursor-pointer"
+                >
+                  Open Settings
+                </button>
+              )}
+            </div>
+          )}
 
           {/* VIEW 1: AI CONSULTATION */}
           {activeView === 'consult' && (
             <div className="space-y-6">
-              {/* Quick Prompts Carousel */}
               <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-4 space-y-2">
                 <div className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
                   <span>⚡</span> Instant Analysis Starters
@@ -280,8 +311,9 @@ Always include a brief professional advisory note at the end.`;
                   {currentConfig.quickPrompts.map((prompt, i) => (
                     <button
                       key={i}
+                      type="button"
                       onClick={() => handleSend(prompt)}
-                      className="text-left p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 hover:border-indigo-500/50 text-xs text-slate-300 hover:text-white transition-all group flex items-start gap-2"
+                      className="text-left p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 hover:border-indigo-500/50 text-xs text-slate-300 hover:text-white transition-all group flex items-start gap-2 cursor-pointer"
                     >
                       <span className="text-indigo-400 group-hover:translate-x-0.5 transition-transform">→</span>
                       <span className="leading-snug">{prompt}</span>
@@ -290,13 +322,12 @@ Always include a brief professional advisory note at the end.`;
                 </div>
               </div>
 
-              {/* Chat Thread */}
               <div className="space-y-4">
                 {messages.map((msg, idx) => (
                   <div key={idx} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                     <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-sm ${
-                      msg.role === 'user' 
-                        ? 'bg-indigo-600 text-white font-bold' 
+                      msg.role === 'user'
+                        ? 'bg-indigo-600 text-white font-bold'
                         : 'bg-slate-900 border border-slate-700 text-slate-300'
                     }`}>
                       {msg.role === 'user' ? 'U' : currentConfig.icon}
@@ -308,7 +339,6 @@ Always include a brief professional advisory note at the end.`;
                     }`}>
                       <div className="whitespace-pre-wrap font-sans">{msg.text}</div>
 
-                      {/* Grounding links */}
                       {msg.groundingLinks && msg.groundingLinks.length > 0 && (
                         <div className="pt-3 mt-3 border-t border-slate-800 text-xs space-y-1.5">
                           <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">
@@ -342,7 +372,7 @@ Always include a brief professional advisory note at the end.`;
                       <div className="w-2 h-2 bg-indigo-500 rounded-full animate-bounce"></div>
                       <div className="w-2 h-2 bg-indigo-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
                       <div className="w-2 h-2 bg-indigo-500 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
-                      <span className="text-xs text-slate-400 font-mono ml-2">Grounding {currentConfig.name} node...</span>
+                      <span className="text-xs text-slate-400 font-mono ml-2">Querying {currentConfig.name}...</span>
                     </div>
                   </div>
                 )}
@@ -367,120 +397,55 @@ Always include a brief professional advisory note at the end.`;
             </div>
           )}
 
-          {/* VIEW 3: LEAD CAPTURE & QUOTE REQUEST */}
-          {activeView === 'lead' && (
+          {/* VIEW 3: HONEST CONSULTATION SUMMARY & DIRECT EMAIL CONTACT */}
+          {activeView === 'brief' && (
             <div className="space-y-6">
-              <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 relative overflow-hidden backdrop-blur-xl">
-                <div className="flex justify-between items-start mb-6">
-                  <div>
-                    <h3 className="text-lg font-black text-white">Professional Consultation Request</h3>
-                    <p className="text-xs text-slate-400">Directly connect with certified {currentConfig.name} professionals.</p>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-xl font-black text-amber-400">${currentConfig.leadValueEstimate}</div>
-                    <div className="text-[9px] text-slate-500 uppercase font-mono">Est. Value</div>
-                  </div>
+              <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 space-y-5 backdrop-blur-xl">
+                <div>
+                  <h3 className="text-lg font-black text-white">Export Summary or Contact Support</h3>
+                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                    Prepare notes for your licensed {currentConfig.name} professional or email Don&apos;s Empire support.
+                    Nothing is uploaded or stored on any external server until you choose to copy or send it yourself.
+                  </p>
                 </div>
 
-                {leadSubmitted ? (
-                  <div className="p-8 text-center bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-3">
-                    <div className="text-4xl">✅</div>
-                    <h4 className="text-base font-black text-white">Consultation Request Confirmed</h4>
-                    <p className="text-xs text-slate-300 max-w-md mx-auto">
-                      Your inquiry for {currentConfig.name} has been securely logged. An authorized specialist or partner network coordinator will follow up via email.
-                    </p>
-                    <button
-                      onClick={() => setLeadSubmitted(false)}
-                      className="mt-4 px-6 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-300 hover:text-white"
-                    >
-                      Submit Another Request
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleLeadSubmit} className="space-y-4 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-1">Full Name</label>
-                        <input
-                          type="text"
-                          required
-                          value={leadName}
-                          onChange={e => setLeadName(e.target.value)}
-                          placeholder="Jane Doe"
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-1">Email Address</label>
-                        <input
-                          type="email"
-                          required
-                          value={leadEmail}
-                          onChange={e => setLeadEmail(e.target.value)}
-                          placeholder="jane@example.com"
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:border-indigo-500"
-                        />
-                      </div>
-                    </div>
+                <div className="space-y-1.5">
+                  <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+                    Your Notes / Questions
+                  </label>
+                  <textarea
+                    value={briefNotes}
+                    onChange={e => setBriefNotes(e.target.value)}
+                    placeholder={`Add context or key questions from your ${currentConfig.name} session...`}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs text-white focus:outline-none focus:border-indigo-500 min-h-[110px] resize-none"
+                  />
+                </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-1">Phone Number (Optional)</label>
-                        <input
-                          type="tel"
-                          value={leadPhone}
-                          onChange={e => setLeadPhone(e.target.value)}
-                          placeholder="(555) 000-0000"
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-1">Estimated Budget / Value ($)</label>
-                        <input
-                          type="number"
-                          value={leadValue}
-                          onChange={e => setLeadValue(e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:border-indigo-500"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-3 p-3 bg-slate-950 border border-slate-800 rounded-xl">
-                      <input
-                        type="checkbox"
-                        id="lead_consent"
-                        required
-                        checked={leadConsent}
-                        onChange={e => setLeadConsent(e.target.checked)}
-                        className="mt-1 w-4 h-4 rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0"
-                      />
-                      <label htmlFor="lead_consent" className="text-slate-400 leading-relaxed text-[11px]">
-                        I authorize Don's Grounded AI Empire and its verified network partners to contact me regarding this inquiry. I understand this is an informational concierge connection.
-                      </label>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={!leadConsent}
-                      className="w-full py-3.5 rounded-xl font-black uppercase tracking-widest text-xs text-white transition-all shadow-lg hover:opacity-90 disabled:opacity-50"
-                      style={{ backgroundColor: currentConfig.primaryColor }}
-                    >
-                      {currentConfig.buttonText}
-                    </button>
-                  </form>
-                )}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className="flex-1 py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+                  >
+                    {copiedSummary ? '✓ Summary Copied to Clipboard' : '📋 Copy Session Summary'}
+                  </button>
+                  <a
+                    href={mailtoHref}
+                    className="flex-1 py-3 px-4 rounded-xl text-white text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg hover:opacity-90"
+                    style={{ backgroundColor: currentConfig.primaryColor }}
+                  >
+                    <span>✉️ Email {SUPPORT_EMAIL}</span>
+                  </a>
+                </div>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Targeted Industry Ad Banner - Integrated across all apps for free tier */}
-      <AdBanner appKey={activeAppKey} appName={currentConfig.name} tier={tier} slot="banner_bottom" />
-
       {/* Bottom Fixed Input for Consult Mode */}
       {activeView === 'consult' && (
-        <div className="p-4 bg-slate-900 border-t border-slate-800">
+        <div className="safe-area-bottom p-3 sm:p-4 bg-slate-900 border-t border-slate-800">
           <div className="max-w-4xl mx-auto relative flex items-center gap-2">
             <input
               type="text"
@@ -488,19 +453,19 @@ Always include a brief professional advisory note at the end.`;
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSend()}
               placeholder={standaloneMode ? `Ask ${appName || currentConfig.name}...` : `Ask Don's ${currentConfig.name}...`}
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-full pl-6 pr-14 py-3.5 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all"
+              className="flex-1 bg-slate-950 border border-slate-700 rounded-full pl-5 pr-14 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all"
             />
             <button
+              type="button"
               onClick={() => handleSend()}
               disabled={!input.trim() || isGenerating}
-              className="absolute right-2 top-2 bottom-2 aspect-square rounded-full bg-indigo-600 hover:bg-indigo-500 flex items-center justify-center disabled:opacity-50 transition-colors"
+              className="absolute right-1.5 top-1.5 bottom-1.5 aspect-square rounded-full bg-indigo-600 hover:bg-indigo-500 flex items-center justify-center disabled:opacity-50 transition-colors cursor-pointer"
             >
               <span className="text-white text-sm font-bold">↑</span>
             </button>
           </div>
         </div>
       )}
-
     </div>
   );
 };

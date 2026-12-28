@@ -4,13 +4,13 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, googleProvider, db, isFirebaseConfigured } from '../services/firebase';
 import { SubscriptionTier } from '../types';
-import { AdService } from '../services/AdService';
 
 interface UserContextType {
   user: User | null;
   tier: SubscriptionTier;
   loading: boolean;
   isConfigured: boolean;
+  canUseCloudAuth: boolean;
   taskCount: number;
   tokens: number;
   consecutiveLogins: number;
@@ -277,15 +277,21 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const isNativeWebView =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).Capacitor?.isNativePlatform?.());
+
+  const canUseCloudAuth = Boolean(isFirebaseConfigured && auth && googleProvider && !isNativeWebView);
+
   const signIn = async () => {
-    if (!auth || !googleProvider) {
-      alert("Firebase is not configured. Please set your environment variables.");
+    if (!canUseCloudAuth || !auth || !googleProvider) {
+      // Degrade cleanly to local profile mode in Capacitor / Fire OS WebViews or when Firebase is unconfigured
       return;
     }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      console.error("Auth error", error);
+      console.warn("Cloud sign-in unavailable; continuing with local profile:", error);
     }
   };
 
@@ -372,16 +378,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const incrementTaskCount = () => {
-    if (tier === SubscriptionTier.FREE) {
-      setTaskCount(prev => {
-        const next = prev + 1;
-        if (next >= 5) {
-          AdService.showInterstitial();
-          return 0;
-        }
-        return next;
-      });
-    }
+    setTaskCount(prev => prev + 1);
   };
 
   const claimDailyReward = async () => {
@@ -528,6 +525,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       tier, 
       loading, 
       isConfigured: isFirebaseConfigured,
+      canUseCloudAuth,
       taskCount,
       tokens,
       consecutiveLogins,

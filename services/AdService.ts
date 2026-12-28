@@ -1,7 +1,9 @@
 import { getAdMobConfig, getActiveAdMobUnits, PRODUCTION_ADMOB_VALUES, TEST_ADMOB_VALUES } from './admobConfig';
 
-const Platform = { OS: 'web' };
-
+/**
+ * AdService is intentionally a safe no-op in consumer & Fire OS / Android releases.
+ * No third-party ad SDKs or simulated ad creatives are loaded or displayed.
+ */
 export class AdService {
   static getValues() {
     return getActiveAdMobUnits();
@@ -19,32 +21,19 @@ export class AdService {
     return getAdMobConfig();
   }
 
-  static async initialize() {
-    if (Platform.OS === 'web') {
-      const config = getAdMobConfig();
-      console.log(`[AdMob] Initialized for web preview (App ID: ${config.appId}, Test Mode: ${config.isTestMode})`);
-      return;
-    }
-    try {
-      // In native environments:
-      // await mobileAds().initialize();
-      console.log('[AdMob] Native SDK Initialized with App ID:', getActiveAdMobUnits().appId);
-    } catch (e) {
-      console.error('[AdMob] Init Error', e);
-    }
+  static async initialize(): Promise<void> {
+    return;
   }
 
-  static async showBanner() {
-    console.log('[AdMob] Serving banner unit:', getActiveAdMobUnits().bannerUnitId);
+  static async showBanner(): Promise<void> {
+    return;
   }
 
-  static async showInterstitial() {
-    const units = getActiveAdMobUnits();
-    console.log('[AdMob] Triggering interstitial unit:', units.interstitialUnitId);
+  static async showInterstitial(): Promise<void> {
+    return;
   }
 
-  static async showRewarded() {
-    const units = getActiveAdMobUnits();
-    console.log('[AdMob] Triggering rewarded video unit:', units.rewardedUnitId);
+  static async showRewarded(): Promise<void> {
+    return;
   }
 }

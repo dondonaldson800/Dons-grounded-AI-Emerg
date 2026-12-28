@@ -26,5 +26,15 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "android",
+    "App.native.tsx",
+    "index.js",
+    "babel.config.cjs",
+    "metro.config.cjs",
+    "generate-keystore.cjs"
+  ]
 }

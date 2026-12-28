@@ -1,11 +1,11 @@
 {
   "name": "dons-grounded-ai-empire-final",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "build": "vite build",
     "mobile:init": "npx cap init \"Don's Grounded AI Empire\" com.donsempire --web-dir dist",
     "mobile:add": "npx cap add android",

@@ -14,7 +14,10 @@ const FAST_MODEL = "gemini-3.5-flash-lite";
 const THINKING_MODEL = "gemini-3.1-pro-preview";
 
 function getAIClient(customKey?: string) {
-  const apiKey = customKey || process.env.GEMINI_API_KEY || process.env.API_KEY || "";
+  const apiKey = (customKey || process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("Gemini API key is not configured on the server or in the request header.");
+  }
   return new GoogleGenAI({ apiKey });
 }
 
@@ -51,12 +54,24 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
+  // Allow Capacitor/mobile clients to call hosted /api/gemini/* endpoints when VITE_API_BASE_URL is configured
+  app.use("/api", (req, res, next) => {
+    const allowedOrigin = (process.env.CORS_ALLOWED_ORIGIN || "*").trim();
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,x-gemini-api-key,x-admin-build-token");
+    if (req.method === "OPTIONS") {
+      return res.status(204).end();
+    }
+    next();
+  });
+
   // Serve static files from public directory
   app.use(express.static("public"));
 
   // API Health & Status
   app.get("/api/health", (req, res) => {
-    const hasKey = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+    const hasKey = Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim());
     res.json({
       status: "ok",
       message: "Don's Empire Backend is Live",
@@ -65,14 +80,14 @@ async function startServer() {
   });
 
   app.get("/api/gemini/status", (req, res) => {
-    const hasKey = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+    const hasKey = Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim());
     res.json({ configured: hasKey });
   });
 
   // Server-side Gemini Chat Proxy
   app.post("/api/gemini/chat", async (req, res) => {
     try {
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
       const ai = getAIClient(customKey);
       const { message, history, options = {} } = req.body;
 
@@ -133,7 +148,7 @@ async function startServer() {
   // Server-side Universal Empire Tools (For all 20 apps)
   app.post("/api/gemini/universal", async (req, res) => {
     try {
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
       const ai = getAIClient(customKey);
       const { systemInstruction, domainContext, query, searchGrounding } = req.body;
 
@@ -181,7 +196,7 @@ async function startServer() {
   // Server-side Image Generator
   app.post("/api/gemini/image", async (req, res) => {
     try {
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
       const ai = getAIClient(customKey);
       const { prompt, aspectRatio = "1:1", size = "1K" } = req.body;
 
@@ -229,7 +244,7 @@ async function startServer() {
   // Server-side Search Grounding
   app.post("/api/gemini/search", async (req, res) => {
     try {
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
       const ai = getAIClient(customKey);
       const { query } = req.body;
 
@@ -260,7 +275,7 @@ async function startServer() {
   // Server-side Maps Grounding
   app.post("/api/gemini/maps", async (req, res) => {
     try {
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
       const ai = getAIClient(customKey);
       const { query, location } = req.body;
 

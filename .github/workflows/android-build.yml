@@ -33,13 +33,11 @@ concurrency:
 
 jobs:
   build-android:
-    name: Build Android Binaries
+    name: Build Android Binaries (APK & AAB)
     runs-on: ubuntu-latest
 
     env:
-      # NOTE: Remove GEMINI_API_KEY / VITE_GEMINI_API_KEY from client builds once mobile traffic routes through a hosted backend.
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
+      VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
       VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
       VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
       VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
@@ -47,20 +45,6 @@ jobs:
       VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
       VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
       VITE_ADMIN_EMAILS: ${{ secrets.VITE_ADMIN_EMAILS }}
-      VITE_CASHAPP_CASHTAG: ${{ secrets.VITE_CASHAPP_CASHTAG }}
-      VITE_PAYPAL_EMAIL: ${{ secrets.VITE_PAYPAL_EMAIL }}
-      VITE_PAYPAL_TAG: ${{ secrets.VITE_PAYPAL_TAG }}
-      VITE_STRIPE_PUBLIC_KEY: ${{ secrets.VITE_STRIPE_PUBLIC_KEY }}
-      VITE_STRIPE_ACCOUNT_ID: ${{ secrets.VITE_STRIPE_ACCOUNT_ID }}
-      VITE_PAYOUT_BANK_NAME: ${{ secrets.VITE_PAYOUT_BANK_NAME }}
-      VITE_PAYOUT_ACCOUNT_LAST4: ${{ secrets.VITE_PAYOUT_ACCOUNT_LAST4 }}
-      VITE_STRIPE_PAYMENT_LINK_BASIC: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_BASIC }}
-      VITE_STRIPE_PAYMENT_LINK_PRO: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_PRO }}
-      VITE_STRIPE_PAYMENT_LINK_ELITE: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_ELITE }}
-      VITE_STRIPE_PAYMENT_LINK_TOKENS_STARTER: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_STARTER }}
-      VITE_STRIPE_PAYMENT_LINK_TOKENS_CREATOR: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_CREATOR }}
-      VITE_STRIPE_PAYMENT_LINK_TOKENS_PRO: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_PRO }}
-      VITE_STRIPE_PAYMENT_LINK_TOKENS_VAULT: ${{ secrets.VITE_STRIPE_PAYMENT_LINK_TOKENS_VAULT }}
 
     steps:
       - name: Checkout Codebase
@@ -79,7 +63,7 @@ jobs:
           distribution: 'zulu'
 
       - name: Install NPM Dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: TypeScript Type Check
         run: npm run lint
@@ -110,14 +94,14 @@ jobs:
               echo "::error::Release build requested, but ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD secrets are required."
               exit 1
             fi
-            echo "::warning::Android signing secrets not configured; falling back to debug builds (not suitable for Google Play upload)."
+            echo "::warning::Android signing secrets not configured; falling back to debug APK & AAB builds."
             echo "mode=debug" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Grant Execute Permission to Gradle Wrapper
         run: chmod +x android/gradlew
 
-      - name: Build Android APK (Universal / Amazon / Direct Install)
+      - name: Build Android APK (Amazon Appstore / Samsung / Direct Install)
         if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'apk-only' }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -131,7 +115,7 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Build Android App Bundle AAB (Google Play & Samsung Store)
+      - name: Build Android App Bundle AAB (Google Play / Samsung Galaxy Store)
         if: ${{ github.event_name == 'push' || github.event.inputs.build_target == 'both' || github.event.inputs.build_target == 'aab-only' }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
