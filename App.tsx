@@ -151,10 +151,18 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowPricing(true)}
-                className="text-[9px] px-2 py-0.5 rounded-full uppercase font-black tracking-wider border bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800 transition-colors cursor-pointer"
-                title="View license and suite details"
+                className={`text-[9px] px-2 py-0.5 rounded-full uppercase font-black tracking-wider border transition-colors cursor-pointer ${
+                  tier === SubscriptionTier.ELITE
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    : tier === SubscriptionTier.PRO
+                    ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                    : tier === SubscriptionTier.BASIC
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                }`}
+                title="View plans & pricing"
               >
-                v{APP_VERSION} • Suite Included
+                {tier === SubscriptionTier.FREE ? '3-Day Free Trial' : `${tier} Plan`}
               </button>
               <button
                 type="button"
@@ -175,14 +183,24 @@ const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {tier !== SubscriptionTier.ELITE && (
+            <button
+              type="button"
+              onClick={() => setShowPricing(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white transition-all cursor-pointer"
+              title="Upgrade Plan"
+            >
+              <span className="text-[10px] font-black uppercase tracking-wider">Upgrade</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowStore(true)}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all cursor-pointer"
-            title="Rewards Catalog"
+            title="Empire Store"
           >
-            <span className="text-xs sm:text-sm">🏅</span>
-            <span className="hidden sm:inline text-[10px] font-black text-amber-400 uppercase tracking-wider">Badges</span>
+            <span className="text-xs sm:text-sm">🛒</span>
+            <span className="hidden sm:inline text-[10px] font-black text-amber-400 uppercase tracking-wider">Store</span>
           </button>
 
           <button
