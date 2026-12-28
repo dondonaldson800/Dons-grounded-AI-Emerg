@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f6d365"/>
+      <stop offset="55%" stop-color="#e2b44c"/>
+      <stop offset="100%" stop-color="#b78328"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <!-- Radiating cyan AI circuit lines -->
+  <g stroke="url(#cyan)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M256 142 V100"/>
+    <path d="M214 166 L190 116"/>
+    <path d="M298 166 L322 116"/>
+    <path d="M174 198 L134 152"/>
+    <path d="M338 198 L378 152"/>
+    <path d="M142 238 L94 206"/>
+    <path d="M370 238 L418 206"/>
+    <path d="M132 284 L82 284"/>
+    <path d="M380 284 L430 284"/>
+    <path d="M144 328 L104 344"/>
+    <path d="M368 328 L408 344"/>
+    <!-- Inner crown circuit traces -->
+    <path d="M256 346 V246"/>
+    <path d="M226 346 V294 L208 276"/>
+    <path d="M286 346 V294 L304 276"/>
+    <path d="M196 346 V310 L176 292"/>
+    <path d="M316 346 V310 L336 292"/>
+  </g>
+  <g fill="#67e8f9">
+    <circle cx="256" cy="96" r="9"/>
+    <circle cx="188" cy="112" r="8"/>
+    <circle cx="324" cy="112" r="8"/>
+    <circle cx="130" cy="148" r="8"/>
+    <circle cx="382" cy="148" r="8"/>
+    <circle cx="90" cy="204" r="8"/>
+    <circle cx="422" cy="204" r="8"/>
+    <circle cx="78" cy="284" r="8"/>
+    <circle cx="434" cy="284" r="8"/>
+    <circle cx="100" cy="346" r="8"/>
+    <circle cx="412" cy="346" r="8"/>
+    <circle cx="256" cy="242" r="7"/>
+    <circle cx="204" cy="272" r="6"/>
+    <circle cx="308" cy="272" r="6"/>
+    <circle cx="172" cy="288" r="6"/>
+    <circle cx="340" cy="288" r="6"/>
+  </g>
+  <!-- Golden geometric crown -->
+  <path d="M116 226 L160 368 H352 L396 226 L316 294 L256 174 L196 294 Z"
+        fill="none" stroke="url(#gold)" stroke-width="20" stroke-linejoin="miter"/>
+  <rect x="152" y="378" width="208" height="22" rx="4" fill="url(#gold)"/>
+</svg>

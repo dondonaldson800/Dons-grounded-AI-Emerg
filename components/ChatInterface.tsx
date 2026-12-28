@@ -1,15 +1,16 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { runChat, fileToBase64, transcribeAudio, GEMINI_MODELS } from '../services/gemini';
+import { runChat, fileToBase64, transcribeAudio, GEMINI_MODELS, formatAIError } from '../services/gemini';
 import { Message, SubscriptionTier, Attachment } from '../types';
 import { useUser } from '../contexts/UserContext';
 
 interface ChatInterfaceProps {
   tier: SubscriptionTier;
   setShowPricing: (show: boolean) => void;
+  onOpenSettings?: () => void;
 }
 
-const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) => {
+const ChatInterface: React.FC<ChatInterfaceProps> = ({ onOpenSettings }) => {
   const { incrementTaskCount } = useUser();
   const [messages, setMessages] = useState<Message[]>([
     { role: 'model', text: "Hello! I'm Don's Grounded AI. I can analyze images, videos, audio, and documents. How can I help you today?" }
@@ -17,12 +18,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [thinkingMode, setThinkingMode] = useState(false);
-  const [lowLatency, setLowLatency] = useState(tier === SubscriptionTier.FREE);
+  const [lowLatency, setLowLatency] = useState(false);
   const [searchGrounding, setSearchGrounding] = useState(false);
   const [selectedModel, setSelectedModel] = useState<string>(GEMINI_MODELS.FLASH_3_8);
   const [isRecording, setIsRecording] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -35,6 +37,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
   }, [messages, isLoading]);
 
   const startRecording = async () => {
+    setErrorBanner(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setErrorBanner('Microphone recording is not supported in this environment.');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(stream);
@@ -57,6 +64,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
             setInput(prev => prev + (prev ? ' ' : '') + transcription);
           } catch (error) {
             console.error("Transcription error", error);
+            setErrorBanner(formatAIError(error));
           } finally {
             setIsLoading(false);
           }
@@ -67,6 +75,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
       setIsRecording(true);
     } catch (err) {
       console.error("Failed to start recording", err);
+      setErrorBanner('Microphone permission was denied or unavailable on this device.');
     }
   };
 
@@ -83,9 +92,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
 
     const currentInput = input;
     const currentFiles = [...selectedFiles];
-    
+
     setInput('');
     setSelectedFiles([]);
+    setErrorBanner(null);
     setIsLoading(true);
 
     const attachments: Attachment[] = currentFiles.map(file => ({
@@ -94,8 +104,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
       name: file.name
     }));
 
-    const userMsg: Message = { 
-      role: 'user', 
+    const userMsg: Message = {
+      role: 'user',
       text: currentInput,
       attachments: attachments.length > 0 ? attachments : undefined
     };
@@ -103,10 +113,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
     setMessages(prev => [...prev, userMsg]);
 
     try {
-      const options: any = { 
+      const options: any = {
         model: selectedModel,
-        thinking: tier !== SubscriptionTier.FREE && thinkingMode, 
-        lowLatency: tier === SubscriptionTier.FREE || lowLatency,
+        thinking: thinkingMode,
+        lowLatency,
         search: searchGrounding,
         attachments: await Promise.all(currentFiles.map(async file => ({
           data: await fileToBase64(file),
@@ -116,14 +126,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
 
       const result = await runChat(currentInput, messages, options);
       incrementTaskCount();
-      
-      setMessages(prev => [...prev, { 
-        role: 'model', 
+
+      setMessages(prev => [...prev, {
+        role: 'model',
         text: result.text,
         isThinking: options.thinking
       }]);
     } catch (error) {
-      setMessages(prev => [...prev, { role: 'model', text: "Sorry, I encountered an error processing that request." }]);
+      const formatted = formatAIError(error);
+      setErrorBanner(formatted);
+      setMessages(prev => [...prev, { role: 'model', text: formatted }]);
     } finally {
       setIsLoading(false);
     }
@@ -157,55 +169,46 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
   return (
     <div className="flex flex-col h-full bg-slate-950">
       {/* Settings Bar */}
-      <div className="flex items-center gap-2 p-3 bg-slate-900/50 border-b border-slate-800 overflow-x-auto custom-scrollbar">
-        {/* Gemini Model Selector */}
+      <div className="flex items-center gap-2 p-2.5 sm:p-3 bg-slate-900/50 border-b border-slate-800 overflow-x-auto custom-scrollbar">
         <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
           <button
+            type="button"
             onClick={() => setSelectedModel(GEMINI_MODELS.FLASH_3_8)}
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer ${
               selectedModel === GEMINI_MODELS.FLASH_3_8
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <span>✨</span>
-            <span>Gemini Flash</span>
+            <span>Gemini 3.8 Flash</span>
           </button>
         </div>
 
-        <button 
-          onClick={() => {
-            if (tier === SubscriptionTier.FREE) {
-              setShowPricing(true);
-              return;
-            }
-            setThinkingMode(!thinkingMode);
-          }}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${
+        <button
+          type="button"
+          onClick={() => setThinkingMode(!thinkingMode)}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 cursor-pointer ${
             thinkingMode ? 'bg-amber-500/20 text-amber-400 border border-amber-500/50' : 'bg-slate-800 text-slate-400 border border-transparent'
-          } ${tier === SubscriptionTier.FREE ? 'opacity-50 grayscale' : ''}`}
+          }`}
         >
           <span>🧠</span>
-          Thinking {tier === SubscriptionTier.FREE && "🔒"}
+          Thinking
         </button>
-        <button 
-          onClick={() => {
-            if (tier === SubscriptionTier.FREE) {
-              setShowPricing(true);
-              return;
-            }
-            setLowLatency(!lowLatency);
-          }}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${
+        <button
+          type="button"
+          onClick={() => setLowLatency(!lowLatency)}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 cursor-pointer ${
             lowLatency ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/50' : 'bg-slate-800 text-slate-400 border border-transparent'
-          } ${tier === SubscriptionTier.FREE ? 'opacity-50 grayscale' : ''}`}
+          }`}
         >
           <span>⚡</span>
-          {tier === SubscriptionTier.FREE ? 'Forced Lite 🔒' : 'Fast Mode'}
+          Fast Lite
         </button>
-        <button 
+        <button
+          type="button"
           onClick={() => setSearchGrounding(!searchGrounding)}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all shrink-0 cursor-pointer ${
             searchGrounding ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50' : 'bg-slate-800 text-slate-400 border border-transparent'
           }`}
         >
@@ -213,6 +216,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ tier, setShowPricing }) =
           Search Grounding
         </button>
       </div>
+
+      {errorBanner && (
+        <div className="mx-4 mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between gap-2">
+          <span>{errorBanner}</span>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black uppercase text-[10px] shrink-0 cursor-pointer"
+            >
+              Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">

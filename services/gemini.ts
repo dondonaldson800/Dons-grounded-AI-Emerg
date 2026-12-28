@@ -1,5 +1,18 @@
 import { GoogleGenAI, Modality, ThinkingLevel } from "@google/genai";
 
+const API_KEY_STORAGE = 'gemini_api_key';
+const API_BASE_URL_STORAGE = 'empire_api_base_url';
+
+export const isNativeCapacitor = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as any).Capacitor;
+  if (!cap) return false;
+  if (typeof cap.isNativePlatform === 'function') {
+    return Boolean(cap.isNativePlatform());
+  }
+  return cap.getPlatform?.() === 'android' || cap.getPlatform?.() === 'ios';
+};
+
 // Shared utility to handle base64 encoding if needed manually
 export const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -14,15 +27,102 @@ export const fileToBase64 = (file: File): Promise<string> => {
 };
 
 export const getCustomApiKey = (): string => {
+  let stored = '';
   try {
-    return localStorage.getItem('gemini_api_key') || (import.meta as any).env?.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || process.env.API_KEY || '';
+    if (typeof window !== 'undefined' && window.localStorage) {
+      stored = (localStorage.getItem(API_KEY_STORAGE) || '').trim();
+    }
   } catch {
-    return (import.meta as any).env?.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || process.env.API_KEY || '';
+    stored = '';
+  }
+  if (stored) return stored;
+
+  const envKey = (
+    (import.meta as any).env?.VITE_GEMINI_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.API_KEY ||
+    ''
+  );
+  return typeof envKey === 'string' ? envKey.trim() : '';
+};
+
+export const setCustomApiKey = (apiKey: string): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const trimmed = apiKey.trim();
+  try {
+    if (trimmed) {
+      localStorage.setItem(API_KEY_STORAGE, trimmed);
+    } else {
+      localStorage.removeItem(API_KEY_STORAGE);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
   }
 };
 
+export const getApiBaseUrl = (): string => {
+  let stored = '';
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      stored = (localStorage.getItem(API_BASE_URL_STORAGE) || '').trim();
+    }
+  } catch {
+    stored = '';
+  }
+  const envUrl = ((import.meta as any).env?.VITE_API_BASE_URL || '').trim();
+  const raw = stored || envUrl;
+  return raw ? raw.replace(/\/+$/, '') : '';
+};
+
+export const setApiBaseUrl = (url: string): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const trimmed = url.trim().replace(/\/+$/, '');
+  try {
+    if (trimmed) {
+      localStorage.setItem(API_BASE_URL_STORAGE, trimmed);
+    } else {
+      localStorage.removeItem(API_BASE_URL_STORAGE);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const hasConfiguredApiKey = (): boolean => {
+  return Boolean(getCustomApiKey() || getApiBaseUrl());
+};
+
+const resolveProxyUrl = (endpointPath: string): string | null => {
+  const baseUrl = getApiBaseUrl();
+  if (baseUrl) {
+    return `${baseUrl}${endpointPath}`;
+  }
+  // In Capacitor Android/Fire OS WebViews, relative /api/* routes do not exist locally
+  if (isNativeCapacitor()) {
+    return null;
+  }
+  return endpointPath;
+};
+
 export const getAIInstance = () => {
-  return new GoogleGenAI({ apiKey: getCustomApiKey() });
+  const apiKey = getCustomApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "Gemini API key is not configured. Open Settings to enter your Gemini API key or a hosted API server URL."
+    );
+  }
+  return new GoogleGenAI({ apiKey });
+};
+
+export const formatAIError = (err: unknown): string => {
+  const message = err instanceof Error ? err.message : String(err || '');
+  if (!message) {
+    return "Unable to reach the Gemini AI service. Open Settings to verify your Gemini API key or hosted API URL.";
+  }
+  if (/API key|not configured|API_KEY_INVALID|401|403/i.test(message)) {
+    return "Gemini API key is missing or invalid. Open Settings to add a valid Gemini API key or hosted API server URL.";
+  }
+  return message;
 };
 
 export const GEMINI_MODELS = {
@@ -104,45 +204,46 @@ const extractOmniVideoUrl = async (interactionData: any, apiKey: string): Promis
 };
 
 export const runChat = async (
-  message: string, 
-  history: any[], 
-  options: { 
-    thinking?: boolean, 
-    lowLatency?: boolean,
-    model?: string,
-    attachments?: Array<{ data: string, mimeType: string }>,
-    search?: boolean
+  message: string,
+  history: any[],
+  options: {
+    thinking?: boolean;
+    lowLatency?: boolean;
+    model?: string;
+    attachments?: Array<{ data: string; mimeType: string }>;
+    search?: boolean;
   } = {}
 ) => {
-  // First attempt server-side proxy (guaranteed to work with Cloud Run environment key)
-  try {
-    const customKey = getCustomApiKey();
-    const res = await fetch('/api/gemini/chat', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(customKey ? { 'x-gemini-api-key': customKey } : {})
-      },
-      body: JSON.stringify({ message, history, options })
-    });
+  const proxyUrl = resolveProxyUrl('/api/gemini/chat');
+  if (proxyUrl) {
+    try {
+      const customKey = getCustomApiKey();
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customKey ? { 'x-gemini-api-key': customKey } : {})
+        },
+        body: JSON.stringify({ message, history, options })
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        text: data.text || "No response received.",
-        modelUsed: data.modelUsed || GEMINI_MODELS.FLASH_3_8,
-        groundingChunks: data.groundingChunks || []
-      };
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          text: data.text || "No response received.",
+          modelUsed: data.modelUsed || GEMINI_MODELS.FLASH_3_8,
+          groundingChunks: data.groundingChunks || []
+        };
+      }
+    } catch (backendErr) {
+      console.warn("Backend chat proxy unreachable, trying direct client-side SDK:", backendErr);
     }
-  } catch (backendErr) {
-    console.warn("Backend chat proxy unreachable, trying direct client-side fallback:", backendErr);
   }
 
-  // Fallback to client-side SDK if backend is unavailable
   const ai = getAIInstance();
   let modelName = options.model || (options.thinking ? GEMINI_MODELS.PRO_3_1 : GEMINI_MODELS.FLASH_3_8);
   if (options.lowLatency) modelName = GEMINI_MODELS.FLASH_3_5_LITE;
-  
+
   const config: any = {};
   if (options.thinking) {
     config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
@@ -153,7 +254,7 @@ export const runChat = async (
   }
 
   const parts: any[] = [{ text: message }];
-  
+
   if (options.attachments && options.attachments.length > 0) {
     options.attachments.forEach(attachment => {
       parts.push({ inlineData: attachment });
@@ -196,29 +297,31 @@ export const runUniversalQuery = async (params: {
   query: string;
   searchGrounding?: boolean;
 }): Promise<{ text: string; links: Array<{ title: string; uri: string }> }> => {
-  try {
-    const customKey = getCustomApiKey();
-    const res = await fetch('/api/gemini/universal', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(customKey ? { 'x-gemini-api-key': customKey } : {})
-      },
-      body: JSON.stringify(params)
-    });
+  const proxyUrl = resolveProxyUrl('/api/gemini/universal');
+  if (proxyUrl) {
+    try {
+      const customKey = getCustomApiKey();
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customKey ? { 'x-gemini-api-key': customKey } : {})
+        },
+        body: JSON.stringify(params)
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        text: data.text || "No analysis generated.",
-        links: data.links || []
-      };
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          text: data.text || "No analysis generated.",
+          links: data.links || []
+        };
+      }
+    } catch (e) {
+      console.warn("Universal backend proxy unreachable, trying direct client-side SDK:", e);
     }
-  } catch (e) {
-    console.warn("Universal backend proxy failed, falling back:", e);
   }
 
-  // Fallback to client-side
   const ai = getAIInstance();
   const config: any = {
     systemInstruction: params.systemInstruction || "You are an expert AI assistant."
@@ -248,22 +351,15 @@ export const runUniversalQuery = async (params: {
     };
   } catch (err: any) {
     console.warn(`Universal query with ${GEMINI_MODELS.FLASH_3_8} failed, retrying with ${GEMINI_MODELS.FLASH_3_5_LITE}:`, err);
-    try {
-      const fallback = await ai.models.generateContent({
-        model: GEMINI_MODELS.FLASH_3_5_LITE,
-        contents,
-        config: { systemInstruction: config.systemInstruction }
-      });
-      return {
-        text: fallback.text || "No analysis generated.",
-        links: []
-      };
-    } catch {
-      return {
-        text: `Unable to reach the AI service for: "${params.query}". Please check your API key or connection and try again.`,
-        links: []
-      };
-    }
+    const fallback = await ai.models.generateContent({
+      model: GEMINI_MODELS.FLASH_3_5_LITE,
+      contents,
+      config: { systemInstruction: config.systemInstruction }
+    });
+    return {
+      text: fallback.text || "No analysis generated.",
+      links: []
+    };
   }
 };
 
@@ -324,22 +420,24 @@ export const analyzeImage = async (imageData: string, mimeType: string, prompt: 
 };
 
 export const searchGrounding = async (query: string) => {
-  // First try backend proxy
-  try {
-    const customKey = getCustomApiKey();
-    const res = await fetch('/api/gemini/search', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(customKey ? { 'x-gemini-api-key': customKey } : {})
-      },
-      body: JSON.stringify({ query })
-    });
-    if (res.ok) {
-      return await res.json();
+  const proxyUrl = resolveProxyUrl('/api/gemini/search');
+  if (proxyUrl) {
+    try {
+      const customKey = getCustomApiKey();
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customKey ? { 'x-gemini-api-key': customKey } : {})
+        },
+        body: JSON.stringify({ query })
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn("Backend search proxy unreachable:", e);
     }
-  } catch (e) {
-    console.warn("Backend search proxy unreachable:", e);
   }
 
   const ai = getAIInstance();
@@ -359,32 +457,49 @@ export const searchGrounding = async (query: string) => {
     })).filter((l: any) => l.uri);
 
     return {
-      text: response.text,
+      text: response.text || "No results returned.",
       links
     };
   } catch (err) {
-    console.error("Search grounding failed:", err);
-    throw err;
+    console.warn(`Search grounding with ${GEMINI_MODELS.FLASH_3_8} failed, retrying with ${GEMINI_MODELS.FLASH_3_5_LITE}:`, err);
+    const fallback = await ai.models.generateContent({
+      model: GEMINI_MODELS.FLASH_3_5_LITE,
+      contents: query,
+      config: {
+        tools: [{ googleSearch: {} }]
+      }
+    });
+    const groundingChunks = fallback.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const links = groundingChunks.map((chunk: any) => ({
+      title: chunk.web?.title || "Reference",
+      uri: chunk.web?.uri
+    })).filter((l: any) => l.uri);
+    return {
+      text: fallback.text || "No results returned.",
+      links
+    };
   }
 };
 
-export const mapsGrounding = async (query: string, location?: { lat: number, lng: number }) => {
-  // First try backend proxy
-  try {
-    const customKey = getCustomApiKey();
-    const res = await fetch('/api/gemini/maps', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(customKey ? { 'x-gemini-api-key': customKey } : {})
-      },
-      body: JSON.stringify({ query, location })
-    });
-    if (res.ok) {
-      return await res.json();
+export const mapsGrounding = async (query: string, location?: { lat: number; lng: number }) => {
+  const proxyUrl = resolveProxyUrl('/api/gemini/maps');
+  if (proxyUrl) {
+    try {
+      const customKey = getCustomApiKey();
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customKey ? { 'x-gemini-api-key': customKey } : {})
+        },
+        body: JSON.stringify({ query, location })
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn("Backend maps proxy unreachable:", e);
     }
-  } catch (e) {
-    console.warn("Backend maps proxy unreachable:", e);
   }
 
   const ai = getAIInstance();
@@ -411,63 +526,65 @@ export const mapsGrounding = async (query: string, location?: { lat: number, lng
   })).filter((l: any) => l.uri);
 
   return {
-    text: response.text,
+    text: response.text || "No places found.",
     links
   };
 };
 
 export const generateImage = async (prompt: string, aspectRatio: string = "1:1", size: "512px" | "1K" | "2K" | "4K" = "1K") => {
-  // First try server proxy
-  try {
-    const customKey = getCustomApiKey();
-    const res = await fetch('/api/gemini/image', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(customKey ? { 'x-gemini-api-key': customKey } : {})
-      },
-      body: JSON.stringify({ prompt, aspectRatio, size })
-    });
+  const proxyUrl = resolveProxyUrl('/api/gemini/image');
+  if (proxyUrl) {
+    try {
+      const customKey = getCustomApiKey();
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customKey ? { 'x-gemini-api-key': customKey } : {})
+        },
+        body: JSON.stringify({ prompt, aspectRatio, size })
+      });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.imageUrl) return data.imageUrl;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.imageUrl) return data.imageUrl;
+      }
+    } catch (backendErr) {
+      console.warn("Backend image proxy unreachable:", backendErr);
     }
-  } catch (backendErr) {
-    console.warn("Backend image proxy unreachable:", backendErr);
   }
 
-  // Fallback to client-side SDK
   const ai = getAIInstance();
-  try {
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODELS.IMAGE,
-      contents: { parts: [{ text: prompt }] },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio as any,
-          imageSize: size
+  for (const model of [GEMINI_MODELS.IMAGE, GEMINI_MODELS.IMAGE_LITE]) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: { parts: [{ text: prompt }] },
+        config: model === GEMINI_MODELS.IMAGE ? {
+          imageConfig: {
+            aspectRatio: aspectRatio as any,
+            imageSize: size
+          }
+        } : undefined
+      });
+
+      for (const part of response.candidates?.[0]?.content?.parts || []) {
+        if (part.inlineData) {
+          return `data:image/png;base64,${part.inlineData.data}`;
         }
       }
-    });
-
-    for (const part of response.candidates?.[0]?.content?.parts || []) {
-      if (part.inlineData) {
-        return `data:image/png;base64,${part.inlineData.data}`;
-      }
+    } catch (fallbackErr) {
+      console.warn(`Client-side image generation error with ${model}:`, fallbackErr);
     }
-  } catch (fallbackErr) {
-    console.warn("Client-side image generation error:", fallbackErr);
   }
 
-  throw new Error("Image generation failed");
+  throw new Error("Image generation failed. Verify your Gemini API key in Settings and try again.");
 };
 
 export const generateVideo = async (prompt: string, aspectRatio: '16:9' | '9:16') => {
   const apiKey = getCustomApiKey();
-  if (!apiKey) throw new Error("Gemini API key is required for video generation");
+  if (!apiKey) throw new Error("Gemini API key is required for video generation. Add one in Settings.");
 
-  // Uses Gemini Omni 1.2 Flash via the Interactions API (Veo 3.1 preview endpoints shut down Oct 22, 2026)
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     headers: {
@@ -496,9 +613,8 @@ export const generateVideo = async (prompt: string, aspectRatio: '16:9' | '9:16'
 
 export const animateImage = async (imageData: string, mimeType: string, prompt: string, aspectRatio: '16:9' | '9:16') => {
   const apiKey = getCustomApiKey();
-  if (!apiKey) throw new Error("Gemini API key is required for image animation");
+  if (!apiKey) throw new Error("Gemini API key is required for image animation. Add one in Settings.");
 
-  // Uses Gemini Omni 1.2 Flash via the Interactions API (Veo 3.1 preview endpoints shut down Oct 22, 2026)
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     headers: {

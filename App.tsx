@@ -1,8 +1,8 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { AppTab, SubscriptionTier } from './types';
 import ChatInterface from './components/ChatInterface';
 import SearchMapsInterface from './components/SearchMapsInterface';
+import CreativeLab from './components/CreativeLab';
 import AudioHub from './components/AudioHub';
 import MusicHub from './components/MusicHub';
 import SeriesPreview from './components/SeriesPreview';
@@ -10,70 +10,76 @@ import LawMedicalHub from './components/LawMedicalHub';
 import CodeSmith from './components/CodeSmith';
 import HealthSync from './components/HealthSync';
 import ManagementHub from './components/ManagementHub';
-import DecoyAppsHub from './components/DecoyAppsHub';
 import PricingModal from './components/PricingModal';
 import DailyRewardsModal from './components/DailyRewardsModal';
-import EmpireStoreModal from './components/EmpireStoreModal';
+import EmpireStoreModal, { STORE_ITEMS } from './components/EmpireStoreModal';
+import SettingsModal from './components/SettingsModal';
+import LegalModal from './components/LegalModal';
 import { useUser } from './contexts/UserContext';
-import { AdService } from './services/AdService';
-import { STORE_ITEMS } from './components/EmpireStoreModal';
-const Platform = { OS: 'web' };
+import { hasConfiguredApiKey } from './services/gemini';
+
+const APP_VERSION = '1.5.0';
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>(AppTab.CHAT);
-  const [hasKey, setHasKey] = useState<boolean>(false);
+  const [hasKey, setHasKey] = useState<boolean>(() => hasConfiguredApiKey());
   const [showPricing, setShowPricing] = useState<boolean>(false);
-  const [devMode, setDevMode] = useState<boolean>(false);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
   const [showDailyRewards, setShowDailyRewards] = useState<boolean>(false);
   const [hasSeenDailyRewards, setHasSeenDailyRewards] = useState<boolean>(false);
   const [showStore, setShowStore] = useState<boolean>(false);
-  const { user, tier, signIn, logout, updateTier, loading, claimedToday, tokens, activeBadge, isMasterDeveloper, startEliteAccess } = useUser();
 
-  const activeBadgeIcon = activeBadge ? (STORE_ITEMS || []).find(item => item.id === activeBadge)?.icon : null;
+  const {
+    user,
+    tier,
+    canUseCloudAuth,
+    signIn,
+    logout,
+    updateTier,
+    loading,
+    claimedToday,
+    tokens,
+    activeBadge,
+    isMasterDeveloper,
+  } = useUser();
+
+  const activeBadgeIcon = activeBadge
+    ? (STORE_ITEMS || []).find((item) => item.id === activeBadge)?.icon
+    : null;
+
+  const refreshKeyStatus = useCallback(async () => {
+    if (hasConfiguredApiKey()) {
+      setHasKey(true);
+      return;
+    }
+    // @ts-ignore - optional AI Studio web bridge
+    if (typeof window !== 'undefined' && (window as any).aistudio?.hasSelectedApiKey) {
+      try {
+        // @ts-ignore
+        const selected = await (window as any).aistudio.hasSelectedApiKey();
+        setHasKey(Boolean(selected));
+        return;
+      } catch {
+        // Fall through
+      }
+    }
+    setHasKey(false);
+  }, []);
+
+  useEffect(() => {
+    refreshKeyStatus();
+  }, [refreshKeyStatus]);
 
   useEffect(() => {
     if (!loading && !claimedToday && !hasSeenDailyRewards) {
-      // Small delay to let the app render first
       const timer = setTimeout(() => {
         setShowDailyRewards(true);
         setHasSeenDailyRewards(true);
-      }, 1000);
+      }, 1200);
       return () => clearTimeout(timer);
     }
   }, [loading, claimedToday, hasSeenDailyRewards]);
-
-  useEffect(() => {
-    const initApp = async () => {
-      // Initialize AdMob if on native
-      if (Platform.OS !== 'web') {
-        await AdService.initialize();
-        // Optionally show a banner on start for free users
-        if (tier === SubscriptionTier.FREE) {
-          await AdService.showBanner();
-        }
-      }
-
-      // Check Gemini Key
-      // @ts-ignore
-      if (window.aistudio?.hasSelectedApiKey) {
-        // @ts-ignore
-        const selected = await window.aistudio.hasSelectedApiKey();
-        setHasKey(selected);
-      } else {
-        setHasKey(true);
-      }
-    };
-    initApp();
-  }, [tier]);
-
-  const handleOpenSelectKey = async () => {
-    // @ts-ignore
-    if (window.aistudio?.openSelectKey) {
-      // @ts-ignore
-      await window.aistudio.openSelectKey();
-      setHasKey(true);
-    }
-  };
 
   const handleUpdateTier = async (newTier: SubscriptionTier) => {
     await updateTier(newTier);
@@ -87,213 +93,265 @@ const App: React.FC = () => {
   }, [isMasterDeveloper, activeTab]);
 
   const tabs = [
-    { id: AppTab.DECOYS, label: 'Flagship Apps (1-6)', icon: '🚀' },
     { id: AppTab.CHAT, label: 'OmniChat', icon: '✨' },
     { id: AppTab.SEARCH, label: 'Explorer', icon: '🌍' },
+    { id: AppTab.CREATIVE, label: 'Creative', icon: '🎨' },
     { id: AppTab.AUDIO, label: 'Voice', icon: '🎙️' },
     { id: AppTab.MUSIC, label: 'Music', icon: '🎵' },
-    { id: AppTab.PREVIEWS, label: 'Series', icon: '🧩' },
-    { id: AppTab.LAW_MEDICAL, label: 'Empire Apps', icon: '🏛️' },
+    { id: AppTab.PREVIEWS, label: '20 Apps', icon: '🧩' },
+    { id: AppTab.LAW_MEDICAL, label: 'Empire Hub', icon: '🏛️' },
     { id: AppTab.CODE, label: 'Code', icon: '💻' },
     { id: AppTab.HEALTH, label: 'Health', icon: '❤️' },
-    ...(isMasterDeveloper ? [{ id: 'management', label: 'Admin', icon: '⚙️' }] : []),
+    ...(isMasterDeveloper ? [{ id: 'management', label: 'Admin', icon: '🛠️' }] : []),
   ];
 
   if (loading) {
     return (
-      <div className="h-screen w-screen bg-slate-950 flex items-center justify-center">
+      <div className="h-[100dvh] w-screen bg-slate-950 flex items-center justify-center">
         <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-screen max-h-screen overflow-hidden bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500/30">
+    <div className="flex flex-col h-[100dvh] max-h-[100dvh] overflow-hidden bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500/30">
       {/* Dynamic Background Glow */}
       <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[800px] h-[300px] bg-indigo-600/10 blur-[120px] pointer-events-none z-0"></div>
 
-      {/* Header */}
-      <header className="px-6 py-5 border-b border-slate-800/50 flex justify-between items-center bg-slate-950/60 backdrop-blur-2xl z-40 relative">
-        <div className="flex items-center gap-4">
-          <div className="relative group">
-            <div className="absolute -inset-1 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-xl blur opacity-25 group-hover:opacity-50 transition duration-1000"></div>
-            <div className="relative w-11 h-11 bg-slate-900 border border-slate-700 rounded-xl flex items-center justify-center shadow-2xl">
-              <span className="text-2xl font-black bg-gradient-to-tr from-white to-indigo-400 bg-clip-text text-transparent">D</span>
+      {/* Responsive Header with Edge-to-Edge Safe Area */}
+      <header className="safe-area-top safe-area-x px-3 sm:px-6 pb-2.5 sm:pb-3.5 border-b border-slate-800/60 flex flex-wrap justify-between items-center gap-2 bg-slate-950/85 backdrop-blur-2xl z-40 relative">
+        <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+          <div className="relative shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-slate-900 border border-amber-500/40 rounded-xl flex items-center justify-center shadow-lg overflow-hidden">
+              <img
+                src="/icon-192.png"
+                alt="Don's Empire"
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
             </div>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-black tracking-tighter text-white flex items-center gap-2">
-                Don's Grounded AI Empire
-                {activeBadgeIcon && <span className="text-xl" title="Active Badge">{activeBadgeIcon}</span>}
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <h1 className="text-sm sm:text-lg font-black tracking-tight text-white truncate max-w-[170px] sm:max-w-none flex items-center gap-1.5">
+                <span className="truncate">Don&apos;s Grounded AI Empire</span>
+                {activeBadgeIcon && <span className="text-base sm:text-lg shrink-0" title="Active Badge">{activeBadgeIcon}</span>}
               </h1>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-black tracking-widest border border-emerald-500/30">VERSION 2.0</span>
-              <span className="text-[10px] bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded font-black tracking-widest border border-indigo-500/30">20/20 APPS ACTIVE</span>
-              <button
-                onClick={() => setActiveTab(AppTab.DECOYS)}
-                className={`text-[10px] px-2.5 py-0.5 rounded font-black tracking-widest border transition-all cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === AppTab.DECOYS
-                    ? 'bg-amber-500 text-slate-950 border-amber-400 font-black shadow-lg shadow-amber-500/20'
-                    : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border-amber-500/40 animate-pulse'
-                }`}
-                title="1 General • 2-3 Medical • 4 Non-Profit • 5-6 Law"
-              >
-                <span>🚀</span>
-                <span>FLAGSHIP (1-6)</span>
-              </button>
+              <span className="hidden md:inline-flex text-[9px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded font-black tracking-widest border border-emerald-500/30">
+                v{APP_VERSION}
+              </span>
+              <span className="hidden lg:inline-flex text-[9px] bg-indigo-500/15 text-indigo-400 px-2 py-0.5 rounded font-black tracking-widest border border-indigo-500/30">
+                20/20 APPS
+              </span>
             </div>
             <div className="flex items-center gap-2 mt-0.5">
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowPricing(true)}
-                className={`text-[9px] px-2.5 py-0.5 rounded-full uppercase font-black tracking-[0.1em] border hover:scale-105 transition-transform cursor-pointer flex items-center gap-1 ${
-                  tier === SubscriptionTier.ELITE ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm shadow-amber-500/20' :
-                  tier === SubscriptionTier.PRO ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20 hover:bg-indigo-500/20' :
-                  'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+                className={`text-[9px] px-2 py-0.5 rounded-full uppercase font-black tracking-wider border transition-colors cursor-pointer ${
+                  tier === SubscriptionTier.ELITE
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    : tier === SubscriptionTier.PRO
+                    ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                    : tier === SubscriptionTier.BASIC
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
                 }`}
-                title="Manage subscription and Elite Access"
+                title="View plans & pricing"
               >
-                {tier === SubscriptionTier.ELITE && <span>👑</span>}
-                <span>{tier} MEMBER</span>
+                {tier === SubscriptionTier.FREE ? '3-Day Free Trial' : `${tier} Plan`}
               </button>
-              {isMasterDeveloper && (
-                <span className="text-[9px] bg-gradient-to-r from-amber-500/20 to-indigo-500/20 text-amber-300 px-2 py-0.5 rounded-full font-black tracking-wider border border-amber-500/30 flex items-center gap-1">
-                  <span>⚡</span>
-                  <span>MASTER DEV ELITE</span>
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => setLegalDoc('privacy')}
+                className="hidden sm:inline text-[9px] text-slate-500 hover:text-indigo-400 uppercase tracking-wider font-bold cursor-pointer"
+              >
+                Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalDoc('terms')}
+                className="hidden sm:inline text-[9px] text-slate-500 hover:text-indigo-400 uppercase tracking-wider font-bold cursor-pointer"
+              >
+                Terms
+              </button>
             </div>
           </div>
         </div>
-        
-        <div className="flex items-center gap-3">
-          <button 
+
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {tier !== SubscriptionTier.ELITE && (
+            <button
+              type="button"
+              onClick={() => setShowPricing(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white transition-all cursor-pointer"
+              title="Upgrade Plan"
+            >
+              <span className="text-[10px] font-black uppercase tracking-wider">Upgrade</span>
+            </button>
+          )}
+          <button
+            type="button"
             onClick={() => setShowStore(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all group"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all cursor-pointer"
+            title="Empire Store"
           >
-            <span className="text-sm group-hover:scale-110 transition-transform">🛒</span>
-            <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest">Store</span>
+            <span className="text-xs sm:text-sm">🛒</span>
+            <span className="hidden sm:inline text-[10px] font-black text-amber-400 uppercase tracking-wider">Store</span>
           </button>
-          <button 
+
+          <button
+            type="button"
             onClick={() => setShowDailyRewards(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all relative group"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all relative cursor-pointer"
+            title="Daily Reward Tokens"
           >
             {!claimedToday && (
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full animate-ping"></span>
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-amber-500 rounded-full"></span>
             )}
-            {!claimedToday && (
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full"></span>
-            )}
-            <span className="text-sm">🪙</span>
+            <span className="text-xs sm:text-sm">🪙</span>
             <span className="text-[10px] font-black text-indigo-400">{tokens}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full border transition-all relative cursor-pointer ${
+              hasKey
+                ? 'bg-slate-900 border-slate-700 hover:bg-slate-800 text-slate-200'
+                : 'bg-amber-500/15 border-amber-500/40 hover:bg-amber-500/25 text-amber-300'
+            }`}
+            title="App Settings & API Key"
+          >
+            <span className="text-xs sm:text-sm">⚙️</span>
+            <span className="text-[10px] font-black uppercase tracking-wider">
+              {hasKey ? 'Settings' : 'API Key'}
+            </span>
+          </button>
+
           {user ? (
-            <div className="flex items-center gap-3">
-              <img src={user.photoURL || ''} className="w-8 h-8 rounded-full border border-slate-700" alt="User" />
-              <button 
+            <div className="flex items-center gap-1.5">
+              {user.photoURL && (
+                <img src={user.photoURL} className="w-7 h-7 rounded-full border border-slate-700" alt="User" />
+              )}
+              <button
+                type="button"
                 onClick={logout}
-                className="text-[10px] text-slate-500 hover:text-white font-black uppercase tracking-widest"
+                className="text-[10px] text-slate-400 hover:text-white font-black uppercase tracking-wider px-2 py-1 cursor-pointer"
               >
                 Logout
               </button>
             </div>
-          ) : (
-            <button 
+          ) : canUseCloudAuth ? (
+            <button
+              type="button"
               onClick={signIn}
-              className="text-[10px] bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-full transition-all font-black uppercase tracking-widest text-white"
+              className="text-[10px] bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 rounded-full transition-all font-black uppercase tracking-wider text-white cursor-pointer"
             >
               Sign In
             </button>
-          )}
-          {tier === SubscriptionTier.ELITE ? (
-            <button 
-              onClick={() => setShowPricing(true)}
-              className="px-3.5 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm hover:bg-amber-500/30 transition-all"
-              title="Elite Access is Active"
-            >
-              <span>👑</span>
-              <span>Elite Active</span>
-            </button>
-          ) : (
-            <button 
-              onClick={() => setShowPricing(true)}
-              className="group relative px-5 py-2 rounded-full overflow-hidden transition-all active:scale-95"
-            >
-              <div className="absolute inset-0 bg-indigo-600 transition-transform group-hover:scale-110"></div>
-              <span className="relative text-[10px] font-black uppercase tracking-widest text-white">
-                Upgrade
-              </span>
-            </button>
-          )}
-          {!hasKey && typeof window !== 'undefined' && (window as any).aistudio?.openSelectKey && (
-            <button 
-              onClick={handleOpenSelectKey}
-              className="text-[10px] bg-slate-900 border border-slate-800 hover:bg-slate-800 px-4 py-2 rounded-full transition-all flex items-center gap-2 font-black uppercase tracking-widest text-amber-300"
-            >
-              Set API Key
-            </button>
-          )}
+          ) : null}
         </div>
       </header>
 
       {/* Main Content Area */}
       <main className="flex-1 overflow-hidden relative z-10">
         <div className="h-full w-full">
-          {activeTab === AppTab.DECOYS && <DecoyAppsHub tier={tier} onOpenStore={() => setShowStore(true)} />}
-          {activeTab === AppTab.CHAT && <ChatInterface tier={tier} setShowPricing={setShowPricing} />}
-          {activeTab === AppTab.SEARCH && <SearchMapsInterface tier={tier} setShowPricing={setShowPricing} />}
-          {activeTab === AppTab.AUDIO && <AudioHub tier={tier} />}
-          {activeTab === AppTab.MUSIC && <MusicHub tier={tier} />}
-          {activeTab === AppTab.PREVIEWS && (
-            <SeriesPreview 
-              tier={tier} 
-              devMode={devMode} 
-              onLaunchEmpire={() => {
-                if (isMasterDeveloper) {
-                  setActiveTab('management' as any);
-                } else {
-                  setShowPricing(true);
-                }
-              }} 
-              onLaunchDecoys={() => setActiveTab(AppTab.DECOYS)}
+          {activeTab === AppTab.CHAT && (
+            <ChatInterface
+              tier={tier}
+              setShowPricing={setShowPricing}
+              onOpenSettings={() => setShowSettings(true)}
             />
           )}
-          {activeTab === AppTab.LAW_MEDICAL && <LawMedicalHub tier={tier} />}
+          {activeTab === AppTab.SEARCH && (
+            <SearchMapsInterface
+              tier={tier}
+              setShowPricing={setShowPricing}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+          )}
+          {activeTab === AppTab.CREATIVE && (
+            <CreativeLab
+              tier={tier}
+              setShowPricing={setShowPricing}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+          )}
+          {activeTab === AppTab.AUDIO && (
+            <AudioHub tier={tier} onOpenSettings={() => setShowSettings(true)} />
+          )}
+          {activeTab === AppTab.MUSIC && <MusicHub tier={tier} />}
+          {activeTab === AppTab.PREVIEWS && (
+            <SeriesPreview
+              tier={tier}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+          )}
+          {activeTab === AppTab.LAW_MEDICAL && (
+            <LawMedicalHub tier={tier} onOpenSettings={() => setShowSettings(true)} />
+          )}
           {activeTab === AppTab.CODE && <CodeSmith tier={tier} />}
-          {activeTab === AppTab.HEALTH && <HealthSync tier={tier} />}
-          {isMasterDeveloper && activeTab === 'management' as any && <ManagementHub />}
+          {activeTab === AppTab.HEALTH && (
+            <HealthSync tier={tier} onOpenSettings={() => setShowSettings(true)} />
+          )}
+          {isMasterDeveloper && activeTab === ('management' as any) && <ManagementHub />}
         </div>
       </main>
 
-      {/* Navigation */}
-      <nav className="border-t border-slate-800/50 bg-slate-950/80 backdrop-blur-2xl py-4 z-40 relative">
-        <div className="max-w-xl mx-auto flex items-center gap-8 overflow-x-auto px-6 pb-2 -mb-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      {/* Navigation with Edge-to-Edge Safe Area */}
+      <nav className="safe-area-bottom safe-area-x border-t border-slate-800/60 bg-slate-950/90 backdrop-blur-2xl pt-2.5 z-40 relative">
+        <div className="max-w-3xl mx-auto flex items-center justify-start sm:justify-center gap-4 sm:gap-6 overflow-x-auto px-3 sm:px-6 pb-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id as AppTab)}
-              className={`flex-shrink-0 flex flex-col items-center gap-1.5 px-2 transition-all duration-300 relative group ${
-                activeTab === tab.id 
-                ? 'text-indigo-400' 
-                : 'text-slate-500 hover:text-slate-300'
+              className={`flex-shrink-0 min-w-[56px] flex flex-col items-center gap-1 px-1.5 py-1 transition-all duration-200 relative group cursor-pointer ${
+                activeTab === tab.id
+                  ? 'text-indigo-400'
+                  : 'text-slate-500 hover:text-slate-300'
               }`}
             >
               {activeTab === tab.id && (
-                <div className="absolute -top-4 w-8 h-[2px] bg-indigo-500 shadow-[0_0_10px_rgba(79,70,229,1)]"></div>
+                <div className="absolute -top-2.5 w-7 h-[2px] bg-indigo-500 shadow-[0_0_10px_rgba(79,70,229,1)]"></div>
               )}
-              <span className={`text-2xl transition-transform duration-300 ${activeTab === tab.id ? 'scale-125 -translate-y-1' : 'group-hover:scale-110'}`}>
+              <span className={`text-xl sm:text-2xl transition-transform duration-200 ${activeTab === tab.id ? 'scale-110 -translate-y-0.5' : 'group-hover:scale-105'}`}>
                 {tab.icon}
               </span>
-              <span className="text-[10px] font-black uppercase tracking-widest">{tab.label}</span>
+              <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                {tab.label}
+              </span>
             </button>
           ))}
         </div>
       </nav>
 
       {showPricing && (
-        <PricingModal 
-          currentTier={tier} 
-          onSelectTier={handleUpdateTier} 
-          onClose={() => setShowPricing(false)} 
+        <PricingModal
+          currentTier={tier}
+          onSelectTier={handleUpdateTier}
+          onClose={() => setShowPricing(false)}
+          onOpenLegal={(doc) => setLegalDoc(doc)}
+          onOpenSettings={() => setShowSettings(true)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          onSaved={refreshKeyStatus}
+          onOpenLegal={(doc) => setLegalDoc(doc)}
+        />
+      )}
+
+      {legalDoc && (
+        <LegalModal
+          initialDoc={legalDoc}
+          onClose={() => setLegalDoc(null)}
         />
       )}
 
@@ -303,37 +361,6 @@ const App: React.FC = () => {
 
       {showStore && (
         <EmpireStoreModal onClose={() => setShowStore(false)} />
-      )}
-
-      {/* Debug Overlay */}
-      {devMode && (
-        <div className="fixed bottom-24 right-6 w-64 bg-slate-900/90 backdrop-blur-xl border border-amber-500/30 rounded-2xl p-4 z-50 shadow-2xl pointer-events-none animate-in fade-in slide-in-from-right-4">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest">Empire Debug</span>
-            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div>
-          </div>
-          <div className="space-y-2 font-mono text-[9px]">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Tier:</span>
-              <span className="text-white">{tier}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Platform:</span>
-              <span className="text-white">{Platform.OS}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Active Tab:</span>
-              <span className="text-white">{activeTab}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">User ID:</span>
-              <span className="text-white truncate ml-2">{user?.uid?.slice(0, 8) || 'N/A'}</span>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-800">
-              <p className="text-amber-500/50 italic">Developer Manager Active</p>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
